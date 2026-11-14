@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { vorschlagRechnen, aufteilungAusVorschlag, trottoirAnpassung, fahrbahnMitRandstein, vorschlagMitRandstein, velostrasse, eingabenVon, ZIEL } from './vorschlag'
+import { vorschlagRechnen, aufteilungAusVorschlag, trottoirAnpassung, fahrbahnMitRandstein, vorschlagMitRandstein, velostrasse, eingabenVon, randsteinZeile, ZIEL } from './vorschlag'
 import { bewerteAufteilung, bilanz, istFahrbahnTeil, pruefeTeil, startAufteilung, teilName, type Aufteilung } from './aufteilung'
 import { defaultSection, gegenVon, type Section } from './strecke'
 import { erfuellungsgrad } from './fuehrungsform'
@@ -107,10 +107,60 @@ describe('Einbahn', () => {
 })
 
 describe('ohne Lösung', () => {
+  // Seit 14.11.2026 (Plan Ablauf Bestand/Planung K2): mit der Zusammensetzung des Bedarfs, alle Masse mit zwei Stellen; «auch ohne
+  // Parkierung» nur, wo heute eine steht. Bis dahin: «auch ohne Parkierung fehlen 1,50 m für einen Velostreifen (6,0 von 7,50 m)»
   it('Fahrbahn zu schmal: fehlende Meter für die knappste Veloanlage', () => {
     const v = vorschlag45(abschnitt({ dtv: 3000, speed: 50, ist: 'Mischverkehr', fahrbahnbreite: 6 }))
     expect(v.erreicht).toBe(false)
-    expect(v.blocker).toBe('Fahrbahn zu schmal: auch ohne Parkierung fehlen 1,50 m für einen Velostreifen (6,0 von 7,50 m)')
+    expect(v.blocker).toBe('Fahrbahn zu schmal: für einen Velostreifen fehlen 1,50 m (verfügbar 6,00 m, nötig 7,50 m = 2 × Velostreifen 1,50 + Kernfahrbahn 4,50)')
+  })
+})
+
+describe('Texte des Vorschlags (seit 14.11.2026, Plan Ablauf Bestand/Planung K2)', () => {
+  // Velohauptroute mit Tram (keine Kernfahrbahn): Velostreifen 1,80 + zwei Fahrspuren 3,00 = 9,60 m
+  const tram = (x: Partial<Section> = {}) => abschnitt({ dtv: 8000, speed: 50, tram: true, routentyp: 'Velohauptroute', ist: 'Radstreifen', breite: 1.52,
+    fahrbahnbreite: 8, gegen: { ...gegenVon(defaultSection()), ist: 'Radstreifen', breite: 1.47 }, ...x })
+  it('Velostreifen heute je Seite: zwei Aussagen, vorhanden mit Zielbreite und Bedarf des ganzen Zielquerschnitts', () => {
+    const v = vorschlagRechnen(tram())
+    expect(v.erreicht).toBe(false)
+    expect(v.blocker).toBe('Velostreifen vorhanden (A 1,52 m, B 1,47 m), Zielbreite je Seite 1,80 m. Für den ganzen Zielquerschnitt fehlen 1,60 m: '
+      + 'verfügbar 8,00 m, nötig 9,60 m = 2 × Velostreifen 1,80 + 2 × Fahrspur 3,00')
+    // nur eine Seite mit Velostreifen: nur diese als vorhanden
+    const b = vorschlagRechnen(tram({ gegen: { ...gegenVon(defaultSection()), ist: 'Mischverkehr' } }))
+    expect(b.blocker).toMatch(/^Velostreifen vorhanden \(A 1,52 m\), Zielbreite je Seite 1,80 m\. Für den ganzen Zielquerschnitt fehlen /)
+  })
+  it('Bedarfstext: Parkierung heute «auch ohne Parkierung», lange Mittelinsel im Querschnitt beim verfügbaren Mass', () => {
+    expect(vorschlagRechnen(tram({ parkenRechts: 'ja', fahrbahnbreite: 9 })).blocker)
+      .toMatch(/Für den ganzen Zielquerschnitt fehlen auch ohne Parkierung 0,60 m: verfügbar 9,00 m, nötig 9,60 m = 2 × Velostreifen 1,80 \+ 2 × Fahrspur 3,00$/)
+    // Laubeggstrasse mit einer Insel über SCHUTZINSEL_MAX_M (bleibt im Querschnitt): die Fahrbahn ist ohne sie, keine Kernfahrbahn
+    const lb = abschnitt({ dtv: 4000, speed: 30, routentyp: 'Velohauptroute', ist: 'Radstreifen', breite: 1.52, fahrbahnbreite: 9.8,
+      gegen: { ...gegenVon(defaultSection()), ist: 'Radstreifen', breite: 1.47 }, mittelinsel: { breite: 2.1, laenge: 20, fahrbahn: 10.1, anzahl: 1 } })
+    expect(vorschlagRechnen(lb).blocker).toBe('Velostreifen vorhanden (A 1,52 m, B 1,47 m), Zielbreite je Seite 1,80 m. Für den ganzen Zielquerschnitt '
+      + 'fehlen 1,60 m: verfügbar 8,00 m ohne Mittelinsel 2,10 m, nötig 9,60 m = 2 × Velostreifen 1,80 + 2 × Fahrspur 3,00')
+    // Radweg: mit Trennstreifen und den Spuren neben dem Radweg
+    expect(vorschlag45(abschnitt({ dtv: 12000, speed: 30, routentyp: 'Velohauptroute', ist: 'Mischverkehr', fahrbahnbreite: 8 })).blocker)
+      .toBe('Fahrbahn zu schmal: für einen Radweg fehlen 2,40 m (verfügbar 8,00 m, nötig 10,40 m = 2 × Radweg 1,80 + 2 × Trennstreifen 0,15 + 2 × Fahrspur 3,25)')
+  })
+  it('gleiche Genauigkeit: alle Masse mit zwei Stellen; Einbahn mit angenommener Breite', () => {
+    const e = vorschlagRechnen(abschnitt({ dtv: 8000, speed: 50, richtung: 'eine', routentyp: 'Velohauptroute', ist: 'Radstreifen', fahrbahnbreite: 4 }))
+    expect(e.blocker).toBe('Velostreifen vorhanden (A 2,50 m angenommen), Zielbreite 1,80 m. Für den ganzen Zielquerschnitt fehlen 0,80 m: '
+      + 'verfügbar 4,00 m, nötig 4,80 m = Velostreifen 1,80 + Fahrspur 3,00')
+    for (const t of [e.blocker, vorschlagRechnen(tram({ fahrbahnbreite: 8.04 })).blocker, vorschlag45(abschnitt({ dtv: 3000, speed: 50, ist: 'Mischverkehr', fahrbahnbreite: 6.1 })).blocker]) {
+      const zahlen = t.match(/\d+(,\d+)?/g)!
+      expect(zahlen.length).toBeGreaterThan(4)
+      for (const z of zahlen.filter(x => x !== '2' && x !== '5')) expect(z).toMatch(/^\d+,\d{2}$/)   // Anzahl «2 ×» ohne Stellen
+    }
+  })
+  it('Randsteinanpassung: je Seite, was das Trottoir kostet oder gibt, und die Summe für den Vorschlag (randsteinZeile)', () => {
+    const ta = { vorgabe: 2.5, ist: { A: 2.65, B: 2.15 }, frei: { A: 0.15, B: 0 }, fehlt: { A: 0, B: 0.35 } }
+    expect(randsteinZeile(ta)).toBe('Trottoirs auf die Vorgabe: Seite A 2,65 m, bis 2,50 m schmaler möglich: bis +0,15 m Fahrbahn · '
+      + 'Seite B 2,15 → 2,50 m: −0,35 m Fahrbahn; für den Vorschlag zusammen −0,20 m Fahrbahn')
+    expect(fahrbahnMitRandstein(8.3, ta)).toBe(8.1)   // dieselbe Summe wie die Rechnung
+    // nur teilweise verbreitert (vorschlagMitRandstein)
+    expect(randsteinZeile({ ...ta, fehlt: { A: 0, B: 0.25 }, verfehlt: { A: 0, B: 0.1 } })).toBe('Trottoirs so weit wie möglich: Seite A 2,65 m, bis 2,50 m '
+      + 'schmaler möglich: bis +0,15 m Fahrbahn · Seite B 2,15 → 2,40 m: −0,25 m Fahrbahn (Vorgabe 2,50 m um 0,10 m verfehlt); für den Vorschlag zusammen −0,10 m Fahrbahn')
+    // eine Seite ohne Trottoir, die andere wie die Vorgabe: keine Summe
+    expect(randsteinZeile({ vorgabe: 2.5, ist: { A: 2.5, B: NaN }, frei: { A: 0, B: 0 }, fehlt: { A: 0, B: 0 } })).toBe('Trottoirs auf die Vorgabe: Seite A 2,50 m wie die Vorgabe')
   })
 })
 
@@ -167,8 +217,25 @@ describe('Schräg- und Querparkierung (Beispiel Egghölzlistrasse)', () => {
 })
 
 describe('Mittelinsel in Ausgangslage und Vorschlag', () => {
+  // seit 14.11.2026 (Plan Ablauf Bestand/Planung K1): nur eine Insel über SCHUTZINSEL_MAX_M bleibt im Querschnitt; die Fixture
+  // dieser Tests darum mit 20 statt 8 m Länge (eine 8 m lange Schutzinsel: Test unten)
   const s = abschnitt({ dtv: 6000, speed: 50, ist: 'Mischverkehr', fahrbahnbreite: 9, routentyp: 'Velohauptroute',
-    mittelinsel: { breite: 2, laenge: 8, fahrbahn: 12, anzahl: 1 } })
+    mittelinsel: { breite: 2, laenge: 20, fahrbahn: 12, anzahl: 1 } })
+  it('Schutzinsel bis 12 m (seit 14.11.2026): nicht im Normalquerschnitt; Fahrbahn = Median, Kernfahrbahn erlaubt', () => {
+    const sch = { ...s, mittelinsel: { breite: 2, laenge: 8, fahrbahn: 12, anzahl: 1 } }
+    const a = startAufteilung(sch)
+    expect(a.fahrbahn).toBe(9)
+    expect(a.teile.some(t => t.art === 'Mittelinsel')).toBe(false)
+    const e = eingabenVon(sch)
+    expect([e.insel, e.fahrbahn]).toEqual([0, 9])
+    expect([eingabenVon({ ...sch, mittelinsel: { ...sch.mittelinsel, laenge: 12 } }).insel, eingabenVon({ ...sch, mittelinsel: { ...sch.mittelinsel, laenge: 13 } }).insel]).toEqual([0, 2])
+    // von Hand aufgenommener Querschnitt mit der Insel als Element: bleibt wie aufgenommen
+    const q = { fahrbahn: 12, seitenraum: 0, teile: [{ art: 'Fahrspur' as const, breite: 5 }, { art: 'Mittelinsel' as const, breite: 2 }, { art: 'Fahrspur' as const, breite: 5 }] }
+    expect(eingabenVon({ ...sch, querschnittHand: q }).insel).toBe(2)   // seit 14.11.2026 Querschnitt des Segments (querschnittHand)
+    const v = vorschlag45(sch)
+    const plan = aufteilungAusVorschlag(sch, startAufteilung(sch), v, null)
+    if (plan) expect(plan.teile.some(t => t.art === 'Mittelinsel')).toBe(false)
+  })
   it('Ausgangslage: Spuren beidseits der Insel, Fahrbahn samt Insel', () => {
     const a = startAufteilung(s)
     expect(a.fahrbahn).toBe(12)
@@ -247,7 +314,8 @@ describe('Ziel 5,5 «vollständig erfüllt» (online seit 24.10.2026)', () => {
   it('heute schon 6: keine Massnahme; ohne passende Massnahme nennt der Grund 5,5', () => {
     expect(vorschlagRechnen(abschnitt({ dtv: 1500, speed: 30, ist: 'Mischverkehr', fahrbahnbreite: 6 }))).toMatchObject({ erreicht: true, rang: 0 })
     const eng = vorschlagRechnen(abschnitt({ dtv: 6000, speed: 50, ist: 'Mischverkehr', parkenRechts: 'ja', fahrbahnbreite: 6.5 }))
-    if (!eng.erreicht) expect(eng.blocker).not.toMatch(/4,5/)
+    // seit 14.11.2026 nennt der Grund die Zusammensetzung («Kernfahrbahn 4,50»): geprüft wird das Ziel «auf 4,5», nicht jede 4,5
+    if (!eng.erreicht) expect(eng.blocker).not.toMatch(/auf 4,5(?!\d)/)
   })
   it('kein Vorschlag erreicht 5,5: die bestmögliche Verbesserung mit ihrer Note, «teilweise», mit Grund', () => {
     // Mischverkehr mit Tram in der Fahrbahn: höchstens 3 (Tram-Deckel); ein Radstreifen hebt den Deckel auf
@@ -344,5 +412,81 @@ describe('Velostrasse nur auf Quartierstrassen (Strassenhierarchie Bern, seit 01
   })
   it('die Hierarchie kommt aus dem Abschnitt in die Eingaben', () => {
     expect(eingabenVon({ ...b, hierarchie: 'Basisnetz' }).hierarchie).toBe('Basisnetz')
+  })
+})
+
+describe('Katalog und Konzept (seit 12.11.2026, Etappe E3)', () => {
+  const s = abschnitt({ dtv: 6000, speed: 50, ist: 'Mischverkehr', parkenRechts: 'ja', fahrbahnbreite: 11 })
+  it('der Katalog enthält den Vorschlag und alle Zeilen von «alle»; die Auswahl setzt darauf auf', async () => {
+    const { katalog, alleVarianten } = await import('./vorschlag')
+    const kat = katalog(s, 11)
+    const v = vorschlagRechnen(s, 11)
+    const texte = kat.liste.map(c => c.text)
+    expect(texte).toContain(v.text)
+    for (const x of v.alle ?? []) expect(texte).toContain(x.text)
+    expect(v.varianten).toBe(kat.varianten)
+    expect(kat.liste.every(c => c.n != null)).toBe(true)
+    // ausser Bern ohne Hinweis auf die Berner Querschnittsblätter
+    expect(alleVarianten(s, 11, 'zurich').liste.some(c => /\(Q /.test(c.text))).toBe(false)
+    expect(katalog(abschnitt({ ist: '' }), 11).blocker).toBe('keine Führungsform erfasst')
+  })
+  it('konzeptAnwenden setzt Form, Breite, Tempo; konzeptPasst rechnet den Bedarf gegen die Fahrbahn', async () => {
+    const { konzeptAnwenden, konzeptPasst } = await import('./vorschlag')
+    const K = { A: { ist: 'Radstreifen' as const, breite: 1.8 }, B: { ist: 'Radstreifen' as const, breite: 1.8 }, tempo: 30, route: 'Veloroute' as const,
+      kern: false, sich: { A: false, B: false }, hsUmbau: { A: false, B: false } }
+    const e = { ...eingabenVon(s), fahrbahn: 11 }
+    const k = konzeptAnwenden(e, K)
+    expect([k.ist, k.geg, k.breite.A, k.kmh, k.route, k.sich.A, k.sich.B]).toEqual(['Radstreifen', 'Radstreifen', 1.8, 30, 'Veloroute', true, true])
+    // 6,00 + 2 × 1,80 + 2 × (1,90 + 0,80) = 15,00 m
+    expect(konzeptPasst(k, K, e)).toMatchObject({ passt: false, fehlt: 4, bedarf: 15 })
+    expect(konzeptPasst({ ...k, fahrbahn: null }, K, e)).toMatchObject({ passt: true, fehlt: 0 })
+  })
+})
+
+describe('Abbiegespur aufheben (Rang 3, seit 13.11.2026)', () => {
+  // Velostreifen-Soll (DTV 6000, Tempo 50), ohne Parkierung, Fahrbahn 11 m
+  const s = abschnitt({ dtv: 6000, speed: 50, ist: 'Mischverkehr', parkenRechts: 'nein', fahrbahnbreite: 11 })
+  it('nur mit mehr Spuren als eine je Richtung: «Abbiegespur Seite A aufheben + …» mit Rang 3', async () => {
+    const { katalog } = await import('./vorschlag')
+    const mit = katalog({ ...s, spuren: { a: ['links', 'geradeaus'], b: ['keine'] } }, 11)
+    const ab = mit.liste.filter(c => c.text.startsWith('Abbiegespur Seite A aufheben + '))
+    expect(ab.length).toBeGreaterThan(0)
+    expect(ab.every(c => c.rang === 3 && c.k.spurWeg?.A === 1)).toBe(true)
+    expect(mit.liste.some(c => /Abbiegespur Seite B/.test(c.text))).toBe(false)
+    // dieselbe Note wie die Markierung allein (bedarf und passt rechnen ohnehin mit einer Spur je Richtung)
+    for (const c of ab) {
+      const allein = mit.liste.find(x => x.text === c.text.replace('Abbiegespur Seite A aufheben + ', ''))
+      if (allein) expect(c.n).toBe(allein.n)
+    }
+    expect(ab.some(c => /Velostreifen markieren/.test(c.text) && mit.liste.some(x => x.text === c.text.replace('Abbiegespur Seite A aufheben + ', '')))).toBe(true)
+    // eine Spur je Richtung, OSM ohne Spuren: keine solche Variante
+    expect(katalog({ ...s, spuren: { a: ['geradeaus'], b: ['keine'] } }, 11).liste.some(c => /Abbiegespur/.test(c.text))).toBe(false)
+    expect(katalog(s, 11).liste.some(c => /Abbiegespur/.test(c.text))).toBe(false)
+  })
+  it('Spuren je Richtung in den Eingaben; konzeptPasst zählt alle Spuren', async () => {
+    const { konzeptAnwenden, konzeptPasst, spurOptionen } = await import('./vorschlag')
+    const e = { ...eingabenVon({ ...s, spuren: { a: ['links', 'geradeaus'], b: ['geradeaus'] } }), fahrbahn: 13 }
+    expect(e.spuren).toEqual({ A: 2, B: 1 })
+    const K = { A: { ist: 'Radstreifen' as const, breite: 2.5 }, B: { ist: 'Radstreifen' as const, breite: 2.5 }, tempo: 50, route: 'Velohauptroute' as const,
+      kern: false, sich: { A: false, B: false }, hsUmbau: { A: false, B: false } }
+    // 3 × 3,00 + 2 × 2,50 = 14,00 m
+    expect(konzeptPasst(konzeptAnwenden(e, K), K, e)).toMatchObject({ passt: false, fehlt: 1, bedarf: 14,
+      grund: 'Konzept braucht 14,00 m mit 3 Fahrspuren, Fahrbahn 13,00 m' })
+    const [[text, ohne]] = spurOptionen(e)
+    expect(text).toBe('Abbiegespur Seite A aufheben')
+    expect(konzeptPasst(konzeptAnwenden(ohne, K), K, e)).toMatchObject({ passt: true, bedarf: 11 })
+    expect(spurOptionen(ohne)).toEqual([])
+  })
+})
+
+// Plan AV-Geometrie A4 (14.11.2026): Längsparkierung mit Feldern am AV-Bord rechnet im Vorschlag mit der angesetzten Breite
+describe('Vorschlag: Längsparkierung am Bord mit der angesetzten Feldbreite', () => {
+  const mitPark = (a: Partial<NonNullable<NonNullable<Section['parkTiefe']>['a']>>) => abschnitt({ ist: 'Radstreifen', breite: 1.5, fahrbahnbreite: 12,
+    parkenRechts: 'ja', parkTiefe: { a: { tiefe: 2, art: 'laengs', ...a } } })
+  it('Feld 2,00 m am Bord: 2,00; Feld 1,80 m am Bord: angesetzt 1,90; ohne Bord oder ohne Feld: 1,90', () => {
+    expect(eingabenVon(mitPark({ angesetzt: 2, bord: true })).parkTiefe.A).toBe(2)
+    expect(eingabenVon(mitPark({ tiefe: 1.8, angesetzt: 1.9, bord: true })).parkTiefe.A).toBe(1.9)
+    expect(eingabenVon(mitPark({})).parkTiefe.A).toBe(1.9)
+    expect(eingabenVon(abschnitt({ ist: 'Radstreifen', breite: 1.5, fahrbahnbreite: 12, parkenRechts: 'ja' })).parkTiefe.A).toBe(1.9)
   })
 })

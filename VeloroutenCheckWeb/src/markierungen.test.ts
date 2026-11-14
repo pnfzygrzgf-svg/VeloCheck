@@ -102,3 +102,49 @@ describe('ohneRinne', () => {
     expect(ohneRinne([m(-4.4), m(4.4)], -5, 5).map(x => x.t)).toEqual([-4.4, 4.4])
   })
 })
+
+import { markierungImBereich, markierungZusammenfassen } from './markierungen'
+describe('Markierungen je Segment (markierungImBereich, seit 12.11.2026 E8b)', () => {
+  const m = { breiten: [1.5, 3.5, 3.5, 1.5], querschnitte: 2, stuecke: [4, 4, 2], alle: [[1.5, 3.5, 3.5, 1.5], [1.6, 3.4, 3.4, 1.6], [5, 5]],
+    stationen: [50, 60, 150], luftbild: 'swissimage' as const }
+  it('Zusammenfassung: häufigste Stückzahl, bei Gleichstand die grössere; je Stück der Median', () => {
+    expect(markierungZusammenfassen(m.alle)).toEqual({ breiten: [1.55, 3.45, 3.45, 1.55], querschnitte: 2, stuecke: [4, 4, 2] })
+    expect(markierungZusammenfassen([[5, 5], [1.5, 7, 1.5]])).toMatchObject({ breiten: [1.5, 7, 1.5], querschnitte: 1 })
+    expect(markierungZusammenfassen([])).toEqual({ breiten: [], querschnitte: 0, stuecke: [] })
+  })
+  it('nur die Querschnitte im Bereich des Segments, mit ihren Stationen; Grenze eingeschlossen', () => {
+    expect(markierungImBereich(m, 0, 100)).toEqual({ ...m, breiten: [1.55, 3.45, 3.45, 1.55], querschnitte: 2, stuecke: [4, 4],
+      alle: [m.alle[0], m.alle[1]], stationen: [50, 60] })
+    expect(markierungImBereich(m, 100, 200)).toMatchObject({ breiten: [5, 5], querschnitte: 1, stuecke: [2], stationen: [150] })
+    expect(markierungImBereich(m, 150, 200)?.stationen).toEqual([150])
+  })
+  it('kein Querschnitt im Segment oder Markierung ohne Stationen (ältere Fall-Datei): undefined', () => {
+    expect(markierungImBereich(m, 160, 200)).toBeUndefined()
+    const { stationen: _s, ...alt } = m
+    expect(markierungImBereich(alt, 0, 200)).toBeUndefined()
+  })
+})
+
+import { querschnittStationen, segmentMitten } from './markierungen'
+describe('Querschnitte: drei je Abschnitt plus Segmentmitten (seit 13.11.2026)', () => {
+  it('Segmentmitten entlang der zusammenhängenden Achse; der Sprung zwischen Segmenten zählt zum folgenden', () => {
+    expect(segmentMitten([[[0, 0], [100, 0]], [[100, 0], [140, 0]], [[140, 0], [200, 0]]])).toEqual([50, 120, 170])
+    expect(segmentMitten([[[0, 0], [10, 0]], [[12, 0], [20, 0]]])).toEqual([5, 15])   // Lücke 2 m beim zweiten Segment
+  })
+  it('drei Abschnittspositionen und Segmentmitten, Doppelungen unter 5 m weg, nach Station sortiert', () => {
+    // L = 200: Positionen 50, 100, 150; Mitten 50 (doppelt), 120, 170, 152 (unter 5 m an 150)
+    expect(querschnittStationen(200, [50, 120, 170, 152])).toEqual([50, 100, 120, 150, 170])
+    expect(querschnittStationen(200, [155])).toEqual([50, 100, 150, 155])   // genau 5 m: bleibt
+  })
+  it('ohne Zusatz wie bisher; Stationen ausserhalb des Abschnitts fallen weg', () => {
+    expect(querschnittStationen(200)).toEqual([50, 100, 150])
+    expect(querschnittStationen(200, [-10, 230, NaN])).toEqual([50, 100, 150])
+  })
+  it('neun Segmente: zwölf Querschnitte, jedes Segment hat mindestens einen eigenen', () => {
+    const laengen = [30, 50, 40, 60, 20, 45, 35, 55, 25], grenzen = laengen.reduce((g, l) => [...g, g[g.length - 1] + l], [0])
+    const achsen = laengen.map((_, i): [number, number][] => [[grenzen[i], 0], [grenzen[i + 1], 0]])
+    const st = querschnittStationen(360, segmentMitten(achsen))
+    expect(st).toEqual([15, 55, 90, 100, 150, 180, 190, 222.5, 262.5, 270, 307.5, 347.5])
+    for (let i = 0; i < 9; i++) expect(st.some(s => s >= grenzen[i] && s <= grenzen[i + 1])).toBe(true)
+  })
+})

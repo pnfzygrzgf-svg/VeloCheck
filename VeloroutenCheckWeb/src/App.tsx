@@ -14,24 +14,23 @@ import { orteFuer, standardText, type Suchgebiet } from './gebiet'
 import { enrichE5, e5BelegQuelle } from './e5'
 import { ladeE6Kontext } from './e6'
 import { Datenstaende } from './Datenstaende'
-import InfoBlase from './Info'
 import { AndereRechner } from './AndereRechner'
 import { uebergabeText, uebergabeUebernehmen, type Ort as UebergabeOrt } from './verknuepfung'
 import { datenlaufNeu, datenStaende, datenGeneration, datenlaufUebernehmen } from './datenstand'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   haltestellenTypen, haltestellenMitBreite, PARKEN_RELEVANT,
   brauchtBreite, brauchtDtvTempo, erfuellungsgrad, gueltigeBreite, FEELSAFE, SCORE_PRO_NOTE, BREITE_SATZ, PARKEN_ABZUG, HALTESTELLE_ABZUG, TRAM_DECKEL,
-  FUSSWEG_BASIS, HALTESTELLENBEREICH_MAX_M, HALTESTELLENBEREICH_NICHT_ERFUELLT, BREITEN_ZUERICH, BREITEN_BASEL, BREITEN_LUZERN,
+  FUSSWEG_BASIS, HALTESTELLENBEREICH_MAX_M, HALTESTELLENBEREICH_NICHT_ERFUELLT,
   GEGENVERKEHR_FORMEN, GEGENVERKEHR_DEFAULT,
   type IstFuehrungsform, type Routentyp, type ParkenRechts,
-  type OevAngebot, type Haltestellentyp, type NotenErgebnis, type BreitenSoll,
+  type OevAngebot, type Haltestellentyp, type NotenErgebnis,
   type Stadt, type Strassentyp, type VergleichsNote,
 } from './fuehrungsform'
 import { formAnzeige } from './fuehrungsform'
 import { BASEL_DTV_ANNAHME, BASEL_QUELLE, BASEL_TAB4_FUNDSTELLE, BASEL_TAB5_FUNDSTELLE, type TempoRegime } from './baselStandard'
-import { VeloMap, ISTCOLOR, BREIT_MQ, MOBIL_MQ, AV_FARBEN, PARK_FARBE, PARKVERBOT_FARBE, ZWEIRAD_FARBE, type Cand, type SectionMarker, type Stop, type MessAnzeige } from './VeloMap'
+import { VeloMap, ISTCOLOR, BREIT_MQ, AV_FARBEN, type Cand, type SectionMarker, type Stop, type MessAnzeige, type FgsBearbeitungAnzeige } from './VeloMap'
 import { zuLv95, zuWgs, type P } from './lv95'
 import { ladeSteigung, achseInRichtungA } from './steigung'
 import { alsKartenDaten, ebenenMischen, haltestellenObjekte, IM_AUSSCHNITT, imUmkreis, obsObjekte, osmTempoObjekte, steigungObjekte, NACHLADEN, type EbeneId, type EbenenDaten, type EbenenObjekt } from './ebenen'
@@ -40,164 +39,64 @@ import { avAusschnittLader, type AvBox } from './kartenbaustein/avAusschnitt'
 import { avKartenStil, avKlasse } from './e5/daten/anbieter/gemeinsam/avKarte'
 import { BLOCKMODELLE_RAND_M, blockText, ladeBlockmodelle } from './blockmodelle'
 import Strassensuche from './Strassensuche'
-import { vorschlagRechnen, aufteilungAusVorschlag, trottoirAnpassung, RANG_TEXT, type TrottoirAnpassung, type Vorschlag, ZIEL_TEXT, vorschlagMitRandstein } from './vorschlag'
-import { bordkanten, fangeAnKante, messeAbKante, messeFlaeche, abstand, aufZentimeter, fahrbahnbreite, haltestelleninsel, haltestellenperron, wartehalleLage, zweiradJeSeite, wegAufTrottoir, type Haltestelleninsel, mittelinsel, mittelstreifen, parkierungAufTrottoir, parkierungTiefe, parkierungVersetzt, trottoirbreiten, FANG_M, type Kante } from './breitenmessung'
+import { AufteilungPlanen } from './Planung'
+import { fahrbahnbreiteAv, messungAbschnitt, trottoirbreitenAv } from './messquerschnitt'
+import { parkFelderAmBord, parkMassText, parkRegelStadt } from './parkAmBord'
+import { bordkanten, fangeAnKante, messeAbKante, messeFlaeche, abstand, aufZentimeter, haltestelleninsel, haltestellenperron, wartehalleLage, zweiradJeSeite, wegAufTrottoir, type Haltestelleninsel, type Mittelinsel, mittelstreifen, parkierungAufTrottoir, parkierungTiefe, parkierungVersetzt, FANG_M, type Kante } from './breitenmessung'
 import type { AvFlaeche } from './av'
-import { luftbildLaden, profilLesen, markierungenFinden, markierungenAbschnitt, ohneRinne, LAENGS_M, LUFTBILD_NAME, type LuftbildQuelle } from './markierungen'
+import { luftbildLaden, profilLesen, markierungenFinden, markierungenAbschnitt, segmentMitten, ohneRinne, LAENGS_M, LUFTBILD_NAME, type LuftbildQuelle } from './markierungen'
 import { artVorschlag, aufnahmeTeile, avArtAn, fangeLage, grenzenAufLinie, querLinie, GANZ, type QsArt, FANG_MAX_M as QS_FANG_MAX_M, FANG_PX as QS_FANG_PX } from './querschnittAufnahme'
 import {
-  candsToSections, defaultSection, dtvAssumed, gegenVon, seiteA, seiteB, tauscheSeiten,
+  candsToSections, defaultSection, dtvAssumed, gegenVon, ordneSegmente, seiteA, seiteB, tauscheSeiten, trenngrundVon, type SegmentHand,
   luftbildHinweis, luftbildUebernehmen, setzeGemesseneBreite, velostrasseGleich, velostrasseBreiteAusFahrbahn,
   type Quelle, type Section, type Seite, type SeitenQuelle,
 } from './strecke'
 import { bewerteAbschnitt, aufzaehlen, type AbschnittErgebnis } from './bewertung'
-import { QuerschnittSkizze, breiteCm, kennwerteText } from './Querschnitt'
 import { datenquellenFuer, quellenFuer, type QuellenOrt, type QuellenGruppe } from './quellen'
-import { ROUTENNETZ, type RoutennetzWms } from './routennetz'
 import Bericht from './Bericht'
 import { ladeFussnetz, ladeFussnetzBasel, fussnetzLinien, FUSSNETZ_BASEL, FUSSNETZ_GEOPORTAL } from './fussnetz'
 import {
-  bilanz, bilanzText, markierungPasst, inselImQuerschnitt, VELOSTREIFEN_UEBLICH, bewerteAufteilung, haltUmfeld, hatHaltestelle, haltestelleninselUebernehmen, haltestelleEinfuegen, HS_VORLAGEN, fussnetzOptionen, FUSS_QUELLE, STANDARD_QUELLE, mitSeitenraum, bildVon, linksDerMitte, markierungenFuer, pruefungText, richtungenFuer, richtungVon, FUSSNETZ, mitTrottoirs, pruefeKernfahrbahn, pruefeTeil, standardBreite, startAufteilung, umfeldVon, istFahrbahnTeil,
-  BILDER, BILD_LABEL, MARKIERUNG_LABEL, PFEILE, markierungAus, parkTiefeVorbelegt, pfeileVon, TEIL_GRUPPEN, TEIL_LABEL, auf5cm,
-  type Aufteilung, type Bild, type FussNetz, type Pfeil, type Richtung, type Teil, type TeilArt, type TeilPruefung,
+  inselImQuerschnitt, VELOSTREIFEN_UEBLICH, bewerteAufteilung, hatHaltestelle, haltestelleninselUebernehmen, fussnetzOptionen, mitTrottoirs, standardBreite, startAufteilung,
+  TEIL_LABEL,
+  istSchutzinsel, herkunftVon, type Aufteilung, type Teil, type TeilArt,
 } from './aufteilung'
 import { distPointToLineM, himmelsrichtung, peilung } from './geo'
 import { mitParallelen } from './parallelwege'
-import { aktualisiereKandidaten, ladeWartehallen, loadBboxCandidates, loadNearestCandidate, loadStreetCandidates, teileInListe, MIN_TEIL_M } from './osm'
-import { buildCsv, numDE, parseZahl } from './csv'
+import { SegmentTabelle, type SegmentGrenze, type SegmentZeile } from './SegmentTabelle'
+import { abschnitteNeuBilden } from './neubildung'
+import { segmentWerteAlle, inselMitHand, inselDesAbschnitts, type SegmentAv } from './segmentwerte'
+import { planDatenVon, heuteJeSegment, heuteStandVon, musterStart, eigenePlanungPatch, planungNachBestand, segmentBerichtDaten, segmentQuerschnittAus, fahrbahnQuelleVon, segmentBereiche, segmentAnStation, haltSegmente, type PlanBestand, type SegmentHeute, type SegmentQuerschnitt } from './segmentplanung'
+import { handSetzen, type TabellenKontext } from './querschnittHand'
+import { BestandQuerschnitt } from './BestandQuerschnitt'
+import { HaltMessungListe } from './HaltMessungListe'
+import { achsenInRichtungA, haltMessungAus, haltMessungLage, haltPunktFangen, ohneKanteText, segmentAnMitte } from './haltestelleGemessen'
+import { fgsFangLinien, fgsHandOhne, fgsHandSetzen, teilLaenge, type FgsKlick } from './fgsHand'
+import { endeAmBordFangen, LAGE_VON_HAND, STREIFEN_BREITE_MAX_M, STREIFEN_BREITE_MIN_M, STREIFEN_BREITE_STANDARD_M, TEIL_HAND_MIN_M, teilTeilen,
+  teileVerbinden, type TeilHand } from './kartenbaustein/streifenHand'
+import { abzweigungenVon, planBordGemerkt, ENDE_ZUGABE_M } from './planBord'
+import { abwicklung, flaechenAbwickeln, fahrbahnraender, type PlanFlaeche } from './bestand'
+import { ladeBestandOsm, bestandAuswerten, bavKantenZuordnen, ladeKantenBav, QUERUNG_TEXT, type BestandOsm, type BestandRoh } from './bestandOsm'
+import { Bestandsplan, PLAN_NAME, type Massstab, type PlanArt } from './Bestandsplan'
+import BestandBericht from './BestandBericht'
+import { aktualisiereKandidaten, ladeLichtsignale, ladeWartehallen, loadBboxCandidates, loadNearestCandidate, loadStreetCandidates, teileInListe, teilIdsReservieren, MIN_TEIL_M } from './osm'
+import { buildCsv, numDE } from './csv'
 import { quellenCacheLeeren as cityCacheLeeren, bboxOf, loadOevFromOsm, type Anreicherung } from './cityShared'
 import * as bern from './bern'
 import * as zurich from './zurich'
 import * as basel from './basel'
 import * as luzern from './luzern'
-// import * as stgallen from './stgallen'   // St. Gallen vorerst nicht weiterverfolgt (siehe CITIES)
 import { type OevInfo } from './bern'
 import { quellenCacheLeeren as obsCacheLeeren, enrichObs, type ObsStats } from './obs'
 import { quellenCacheLeeren as veloCacheLeeren, enrichVelostreifen, type VeloInfo } from './velostreifen'
 import { quellenCacheLeeren as luftCacheLeeren, enrichLuftbild, luftbildEbene, LUFTBILD_SCHWELLE, LUFTBILD_ERKENNUNG_BILD, type LuftbildInfo } from './luftbild'
-import { enrichParkierung, ladeParkflaechen, PARK_MAX_M, PARK_QUELLE, type Box as ParkBox, type ParkFlaeche, type ParkInfo, type ParkStadt } from './parkierung'
+import { enrichParkierung, ladeParkflaechen, PARK_MAX_M, PARK_QUELLE, type Box as ParkBox, type ParkFlaeche, type ParkInfo } from './parkierung'
+import { CITIES, SCHWEIZ, cfgFuer, type CityCfg, type CityId, type LoadOevResult } from './cityConfig'
+import { ansichtAbleiten, ansichtLesen, ansichtMerken, type Ansicht } from './ansicht'
+import { noteColor, Beurteilung, FieldLabel, NumberField, UeblicheMasse, selectStyle, fieldStyle, Klappe, seiteKastenStyle, seiteTitelStyle, kastenKopfStyle, kleinKnopfStyle, useMobil, Info, StreetViewLink, TeilOptionen, type Ort, type PlanAv } from './ui'
 
-// ── Städte-Registry: pro Stadt die Datenquellen + Beschriftungen bündeln ───────
-// Alle Adapter (bern/zurich/basel/luzern/stgallen.ts) tragen dieselben Schnittstellen.
+// Städte-Registry (CITIES, SCHWEIZ, cfgFuer) seit 12.11.2026 in cityConfig.ts, gemeinsame UI-Bausteine in ui.tsx (Etappe E0a).
+// Hier bleibt nur der Neubeginn eines Datenlaufs: alle Quellen-Caches der Adapter leeren.
 const quellenNeu = () => { const generation = datenlaufNeu({ uebernahmeAbwarten: true }); bern.quellenCacheLeeren(); zurich.quellenCacheLeeren(); basel.quellenCacheLeeren(); luzern.quellenCacheLeeren(); cityCacheLeeren(); obsCacheLeeren(); veloCacheLeeren(); luftCacheLeeren(); return generation }
-const cfgFuer = (s?: Section): CityCfg => s?.datenOrt?.stadt ? CITIES[s.datenOrt.stadt] : SCHWEIZ
-type CityId = Stadt   // 'bern' | 'zurich' | 'basel' | 'luzern' (St. Gallen vorerst nicht weiterverfolgt)
-type LoadOevResult = { byId: Map<number, OevInfo & { oevQuelle?: 'amtlich' | 'osm' }>; stops: Stop[]; fehler: string[]; ebenen?: EbenenDaten }
-interface CityCfg {
-  label: string                                   // Anzeigename (Meldungen, UI)
-  osmArea: string                                 // OSM-Gebietsname für die Strassen-Abfrage
-  center: [number, number]                        // Anfangs-Kartenmitte
-  attribution: string                             // Quellenangabe der amtlichen Anreicherung (Chip/Karte)
-  enrichCands: (cands: Cand[]) => Promise<Anreicherung>
-  loadOev: (cands: Cand[]) => Promise<LoadOevResult>
-  obsFile?: string                                // OpenBikeSensor-Snapshot (public/), falls vorhanden
-  // Stand des OpenBikeSensor-Exports, angezeigt im Hinweis, Tooltip und CSV. Der Export selbst
-  // trägt kein Datum; «Juni 2026» stützt sich auf die Dateidaten (Bern 22.06., Zürich 27.06.2026).
-  obsStand?: string
-  // Parkierung je Seite aus amtlichen Parkfeldern vorbelegen (parkierung.ts); fehlt der Eintrag,
-  // gibt es keine Quelle (Basel: Parkfelder ohne Geometrie).
-  parkierung?: ParkStadt
-  velostreifenFile?: string                       // lokaler Markierungs-Snapshot (nicht öffentlich), falls vorhanden
-  routennetz?: RoutennetzWms                       // Velonetz als zuschaltbare Kartenebene (seit 30.10.2026; alle vier Städte)
-  luftbildFile?: string                           // Radstreifen aus dem Luftbild (öffentlicher Snapshot, nur Hinweis; Bern, Zürich, Basel)
-  // Breite am Luftbild messen: Kanton der amtlichen Vermessung (geodienste.ch) für die Quellenangabe.
-  // Fehlt er, gibt es die Messung nicht. Luzern gibt die AV nur mit Freigabe ab; dort dienen seit
-  // 17.10.2026 die offenen Strassenflächen der Stadt als Ersatz (av.ts, ladeAvLuzern).
-  avKanton?: string
-  // Aufteilung planen (aufteilung.ts): Vorgaben der Stadt, wo sie fehlen die Berner (als «Ersatz Bern» ausgewiesen).
-  aufteilung?: boolean
-  breiten?: Partial<Record<IstFuehrungsform, BreitenSoll>>  // stadtspezifische Breiten-Sollwerte (sonst Bern)
-  breitenQuelle?: string                          // Quellenangabe der stadtspez. Breiten (sonst „Masterplan Bern")
-  standardDoc: { titel: string; url: string }     // massgebendes Grundlagendokument (Rechnerseite)
-  routenOptions?: { value: Routentyp; label: string }[]  // stadtspez. Routentyp-Labels (sonst kanonische Namen)
-}
-const CITIES: Record<CityId, CityCfg> = {
-  bern: {
-    label: 'Bern', osmArea: 'Bern', center: [46.948, 7.447],
-    attribution: 'Geodaten Stadt Bern',
-    enrichCands: bern.enrichCands, loadOev: bern.loadOev, obsFile: 'obs_bern.json', obsStand: undefined,
-    parkierung: 'bern',
-    velostreifenFile: 'velostreifen_bern.json',   // lokaler Snapshot; im öffentlichen Build nicht vorhanden
-    luftbildFile: 'luftbild_bern.json',           // öffentlich (tools/luftbild_bern.py)
-    routennetz: ROUTENNETZ.bern,   // Kartenebene «Routennetz» (routennetz.ts, seit 30.10.2026)
-    avKanton: 'Bern',                             // Breitenmessung (seit 15.10.2026)
-    aufteilung: true,                             // Aufteilung planen (seit 16.10.2026)
-    standardDoc: {
-      titel: 'Standards Masterplans Veloinfrastruktur Stadt Bern',
-      url: 'https://www.bern.ch/velohauptstadt/infrastruktur/masterplan-veloinfrastruktur',
-    },
-    // Bern verwendet die kanonischen Namen direkt → kein routenOptions nötig
-  },
-  zurich: {
-    label: 'Zürich', osmArea: 'Zürich', center: [47.374, 8.541],
-    attribution: 'Geodaten Stadt Zürich',
-    enrichCands: zurich.enrichCands, loadOev: zurich.loadOev, obsFile: 'obs_zurich.json', obsStand: undefined,
-    parkierung: 'zurich',
-    breiten: BREITEN_ZUERICH, breitenQuelle: 'Velostandards Zürich',   // Rest → Bern-Fallback
-    avKanton: 'Zürich',                           // Breitenmessung (seit 16.10.2026)
-    routennetz: ROUTENNETZ.zurich,   // Kartenebene «Routennetz» (routennetz.ts, seit 30.10.2026)
-    aufteilung: true,                             // Aufteilung planen (seit 17.10.2026)
-    luftbildFile: 'luftbild_zurich.json',         // öffentlich (tools/luftbild_stadt.py), seit 16.10.2026
-    standardDoc: {
-      titel: 'Velostandards Stadt Zürich',
-      url: 'https://www.stadt-zuerich.ch/content/dam/web/de/aktuell/publikationen/2024/velostandards-stadt-zuerich/velostandards-stadt-zuerich.pdf',
-    },
-    routenOptions: [
-      { value: 'Velohauptroute', label: 'Velovorzugsroute' },
-      { value: 'Veloroute',      label: 'Hauptnetz' },
-    ],
-  },
-  basel: {
-    label: 'Basel', osmArea: 'Basel', center: [47.557, 7.589],
-    attribution: 'Geodaten Kanton Basel-Stadt',
-    enrichCands: basel.enrichCands, loadOev: basel.loadOev,   // kein OBS-Snapshot
-    breiten: BREITEN_BASEL, breitenQuelle: 'Standards Basel-Stadt',
-    avKanton: 'Basel-Stadt',                      // Breitenmessung (seit 16.10.2026)
-    routennetz: ROUTENNETZ.basel,   // Kartenebene «Routennetz» (routennetz.ts, seit 30.10.2026)
-    aufteilung: true,                             // Aufteilung planen (seit 17.10.2026)
-    luftbildFile: 'luftbild_basel.json',          // öffentlich (tools/luftbild_stadt.py), seit 16.10.2026
-    standardDoc: {
-      titel: 'Standards Fuss- und Velo-Verkehrsinfrastruktur',
-      url: 'https://media.bs.ch/original_file/72373a2c610e23b19ae61cd148ad22f35b3d1fe2/2024-09-27-standards-fvv-is-bs.pdf',
-    },
-    routenOptions: [
-      { value: 'Velohauptroute', label: 'Vorzugsroute' },
-      { value: 'Veloroute',      label: 'Pendler-/Basisroute' },
-    ],
-  },
-  luzern: {
-    label: 'Luzern', osmArea: 'Luzern', center: [47.050, 8.307],
-    attribution: 'Geodaten Stadt Luzern',
-    enrichCands: luzern.enrichCands, loadOev: luzern.loadOev,   // kein Tram, kein OBS-Snapshot
-    parkierung: 'luzern',
-    breiten: BREITEN_LUZERN, breitenQuelle: 'Standards Stadt Luzern',
-    avKanton: 'Luzern',                           // Strassenflächen der Stadt statt AV (seit 17.10.2026)
-    routennetz: ROUTENNETZ.luzern,   // Kartenebene «Routennetz» (routennetz.ts, seit 30.10.2026)
-    aufteilung: true,                             // Aufteilung planen (seit 17.10.2026)
-    standardDoc: {
-      titel: 'Standards Veloverkehr Stadt Luzern',
-      url: 'https://www.stadtluzern.ch/_docn/2965064/Standards_Veloverkehr.pdf',
-    },
-    routenOptions: [
-      { value: 'Velohauptroute', label: 'Velohauptroute' },
-      { value: 'Veloroute',      label: 'Hauptroute' },
-    ],
-  },
-  // St. Gallen vorerst nicht weiterverfolgt → nicht auswählbar. Adapter (stgallen.ts) bleibt
-  // erhalten; zum Reaktivieren den Eintrag (und den Import oben) wieder einkommentieren.
-  // stgallen: {
-  //   label: 'St. Gallen', osmArea: 'St. Gallen', center: [47.424, 9.377],
-  //   attribution: 'Geodaten Stadt St. Gallen',
-  //   enrichCands: stgallen.enrichCands, loadOev: stgallen.loadOev,   // kein Tram, kein OBS-Snapshot
-  // },
-}
-
-const SCHWEIZ: CityCfg = {
-  ...CITIES.bern, label: 'Schweiz', osmArea: '', center: [46.8, 8.2], attribution: 'örtlich zuständige Quellen; schweizweite Bundesdaten',
-  enrichCands: async cands => ({ cands, fehler: [] }), loadOev: cands => loadOevFromOsm(cands),
-  obsFile: undefined, obsStand: undefined, velostreifenFile: undefined, luftbildFile: undefined,
-  parkierung: undefined, routennetz: undefined, avKanton: 'Schweiz',
-}
 
 // Link aus einem anderen Rechner (#rechner?…): Angaben lesen, in der Adresse bleibt nur der Anker. Es wird nur die Karte gezeigt,
 // der gemerkte Fall bleibt unberührt
@@ -276,159 +175,21 @@ const FUSSWEG_VORAUSSETZUNGEN = [
   'Fehlende Alternativen',
 ]
 
-// Farbe der Note (CH-Skala: 6 = beste/grün … 1 = schlechteste/rot). Die oberen drei Grenzen
-// liegen auf den Wortgrenzen von erfuellungsgrad (5,5 / 4,5 / 3,5) — vorher sprang die Farbe
-// bei 4,0, das Wort aber bei 3,5: Note 3,5 hiess «Teilweise erfüllt» und war trotzdem orange.
-// Farbtöne dunkel genug für weisse Schrift (Kontrast ≥ 4,5:1).
-function noteColor(n: number): { bg: string; fg: string } {
-  if (n >= 5.5) return { bg: '#15803d', fg: '#ffffff' }  // Vollständig erfüllt
-  if (n >= 4.5) return { bg: '#4d7c0f', fg: '#ffffff' }  // Weitgehend erfüllt
-  if (n >= 3.5) return { bg: '#a16207', fg: '#ffffff' }  // Teilweise erfüllt
-  if (n >= 2.5) return { bg: '#c2410c', fg: '#ffffff' }  // Gar nicht erfüllt (oberer Bereich)
-  return { bg: '#b91c1c', fg: '#ffffff' }                // Gar nicht erfüllt (unterer Bereich)
-}
-
-// Beurteilung einer Note (seit 22.10.2026): vorne der Erfüllungsgrad, dahinter klein die
-// Schulnote als Herleitung. Vorher schaltete «Anzeige: Schulnote | Erfüllungsgrad» oben im Panel zwischen
-// beiden um (Standard Schulnote); der Schalter ist weg, jede Stelle zeigt beides in dieser Reihenfolge.
-function Beurteilung({ note }: { note: number }) {
-  return <>{erfuellungsgrad(note)}<span style={{ fontWeight: 600, fontSize: 12, opacity: 0.85 }}> · Note {numDE(note, 1)}</span></>
-}
-
 // Herkunfts-Chip am Feld: blau „amtlich" (Geodaten Stadt Bern), grau „OSM";
 // bei „manuell"/leer kein Chip. Für leere Pflichtfelder ein rötlicher „Eingabe nötig"-Chip.
 function QuelleChip({ q, fehlt }: { q?: Quelle; fehlt?: boolean }) {
   return <QuellenHerkunft q={q} fehlt={fehlt} amtlichTitle={useContext(AttribContext)} avTitle={useContext(AvContext)} />
 }
 
-// Label im normalen Textfluss (kein Flex): bei zweizeiligen Labels bricht der Chip
-// um, statt nach rechts in die Nachbarspalte zu überlaufen. Mindesthöhe = 2 Zeilen,
-// damit die Eingabefelder über die Spalten hinweg bündig auf gleicher Höhe stehen.
-function FieldLabel({ label, chip }: { label: string; chip?: React.ReactNode }) {
-  return (
-    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', lineHeight: 1.4,
-                   display: 'block', minHeight: '2.8em', minWidth: 0, overflowWrap: 'anywhere' }}>
-      {label}{chip}
-    </span>
-  )
-}
-
-function NumberField({ label, unit, value, onChange, chip, kompakt, dezimalen }: {
-  label: string; unit: string; value: number; onChange: (v: number) => void
-  step?: number; chip?: React.ReactNode
-  kompakt?: boolean                     // ohne sichtbare Beschriftung, schmal (Zeilen der Aufteilung)
-  dezimalen?: number                    // Nachkommastellen der Anzeige (Meter 2, sonst 0); getippt wird frei
-}) {
-  // Text-Feld mit lokalem Rohtext statt type="number": erlaubt das Komma («2,3») und
-  // Tipp-Zwischenstände («2,»), ohne dass der Wert unterwegs zu 0 kollabiert.
-  // Anzeige mit festen Nachkommastellen (seit 22.10.2026: Meter «3,60» statt «3,6»; vorher kamen auch
-  // Gleitkomma-Reste wie 2,405000000000 ins Feld). Beim Tippen bleibt der Rohtext stehen.
-  const dez = dezimalen ?? (unit === 'm' ? 2 : 0)
-  const anzeige = (v: number) => (Number.isFinite(v) ? numDE(v, dez) : '')
-  const [text, setText] = useState(anzeige(value))
-  // Externe Wertänderung (OSM-Übernahme, Leeren) ins Feld spiegeln — aber nicht das
-  // gerade Getippte überschreiben, solange es denselben Wert bedeutet.
-  useEffect(() => {
-    const p = parseZahl(text)
-    const gleich = Number.isFinite(value) ? p === value : Number.isNaN(p)
-    if (!gleich) setText(anzeige(value))
-  }, [value])  // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <label style={kompakt ? { display: 'flex', width: 120, flexShrink: 0 }
-                          : { display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 150 }}>
-      {!kompakt && <FieldLabel label={label} chip={chip} />}
-      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <input
-          type="text" inputMode="decimal" value={text} aria-label={kompakt ? label : undefined}
-          onChange={e => { setText(e.target.value); onChange(parseZahl(e.target.value)) }}
-          onBlur={() => setText(anzeige(value))}
-          style={{
-            width: '100%', minWidth: 0, padding: '8px 10px', borderRadius: 8,
-            border: '1px solid var(--border)', fontSize: 'var(--fs-feld)', textAlign: 'right',
-          }}
-        />
-        <span style={{ fontSize: 14, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{unit}</span>
-      </span>
-    </label>
-  )
-}
-
-// Übliche Masse als Knöpfe (seit 27.10.2026: Velostreifen 1,50 · 1,80 · 2,00 · 2,20 · 2,50 m als Vorschlag sichtbar;
-// eine Auswahlliste im Feld war zu versteckt). Ein Klick setzt die Breite, das aktuelle Mass ist hervorgehoben.
-function UeblicheMasse({ werte, wert, onWahl, label }: { werte: number[]; wert: number; onWahl: (v: number) => void; label: string }) {
-  return (
-    <span role="group" aria-label={label} title={`${label}: ein Klick setzt die Breite`}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-muted-strong)', flexWrap: 'wrap' }}>
-      übliche Breite
-      <span style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-        {werte.map(v => {
-          const an = Math.abs(v - wert) < 0.005
-          return (
-            <button key={v} type="button" aria-pressed={an} onClick={() => onWahl(v)}
-                    style={{ border: 'none', borderRadius: 0, padding: '3px 7px', fontSize: 12, fontWeight: an ? 700 : 500, cursor: 'pointer',
-                             background: an ? 'var(--accent)' : '#fff', color: an ? '#fff' : 'var(--text)' }}>
-              {numDE(v, 2)}
-            </button>
-          )
-        })}
-      </span>
-      m
-    </span>
-  )
-}
-
-const selectStyle: React.CSSProperties = {
-  padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 'var(--fs-feld)', background: '#fff',
-  minWidth: 0, maxWidth: '100%', boxSizing: 'border-box',
-}
-const fieldStyle: React.CSSProperties = {
-  display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 150,
-}
-// Dezente Gruppen-Überschrift in der Eingabemaske (Grunddaten / ÖV-Haltestelle).
-const groupLabelStyle: React.CSSProperties = {
-  fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase',
-  color: 'var(--text-muted)', marginBottom: 8,
-}
-
-// Ein- und ausklappbare Gruppe der Abschnittsmaske (weniger scrollen).
-// Natives <details>, anfangs offen; der Zustand bleibt beim Neuzeichnen erhalten.
-function Klappe({ titel, children, stil }: { titel: React.ReactNode; children: React.ReactNode; stil?: React.CSSProperties }) {
-  return (
-    <details open className="vrc-klappe" style={stil}>
-      <summary style={{ ...groupLabelStyle, cursor: 'pointer', userSelect: 'none' }}>{titel}</summary>
-      {children}
-    </details>
-  )
-}
-
-// Kasten je Seite (Seite A / Seite B / Beide Seiten) in der Abschnittsmaske, mit Überschrift.
-const seiteKastenStyle: React.CSSProperties = {
-  marginTop: 12, padding: 12, borderRadius: 10, background: '#f8fafc', border: '1px solid var(--border-subtle)',
-}
-const seiteTitelStyle: React.CSSProperties = {
-  fontSize: 14, fontWeight: 700, color: 'var(--text-strong)', marginBottom: 8,
-}
-// Kopfzeile eines Seiten-Kastens (Titel links, Knöpfe rechts) und die kleinen Knöpfe darin.
-const kastenKopfStyle: React.CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8,
-}
-const kleinKnopfStyle: React.CSSProperties = {
-  border: '1px solid var(--border)', background: '#fff', color: 'var(--text)',
-  borderRadius: 8, padding: '5px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-}
 // Werkzeugleiste auf der Karte (seit 22.10.2026 ein Rahmen für alle Messwerkzeuge: Breite einer Seite, Element für
 // Element, Querschnitt): Titel mit ✕ (auch Esc), Inhalt, Quellenzeile.
-// Mobile-Ansicht (seit 28.10.2026, index.css; MOBIL_MQ): für die wenigen Stellen, an denen sich die Bedienung unterscheidet
-function useMobil(): boolean {
-  const [mobil, setMobil] = useState(() => typeof window !== 'undefined' && window.matchMedia(MOBIL_MQ).matches)
-  useEffect(() => {
-    const mq = window.matchMedia(MOBIL_MQ), on = () => setMobil(mq.matches)
-    mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
-  }, [])
-  return mobil
-}
 // ziel (seit 28.10.2026, Mobile-Ansicht): statt auf der Karte zuoberst im Panel (Portal), damit sie die Karte nicht verdeckt
+// Fussgängerstreifen in Bearbeitung (seit 14.11.2026, Plan AV-Geometrie A5): Abschnitt, Kennung des FGS (fgsHand.fgsSchluessel), Titel,
+// Teilstreifen und Breite wie gespeichert bzw. wie gerechnet, Linien zum Fangen (Bordmodell des Abschnitts, LV95)
+/** Anzeige der Fanglinien auf der Karte höchstens so weit um den Streifen [m] (nur Anzeige) */
+const FGS_LINIEN_M = 40
+interface FgsBearb { secId: number; id: string; titel: string; teile: TeilHand[]; breite: number; linien: P[][] }
+
 function Kartenleiste({ titel, breit, onSchliessen, quelle, ziel, children }: {
   titel: string; breit?: boolean; onSchliessen: () => void; quelle: string; ziel?: HTMLElement | null; children: React.ReactNode
 }) {
@@ -453,42 +214,6 @@ function Kartenleiste({ titel, breit, onSchliessen, quelle, ziel, children }: {
 
 // «1 Segment», «2 Segmente» («1 Segmente» im Knopf und in der Meldung)
 const segmente = (n: number) => `${n} ${n === 1 ? 'Segment' : 'Segmente'}`
-
-// Erklärung hinter einem ⓘ (seit 22.10.2026): kurzer Text als Tooltip und auf Klick (auch auf Touch) unter dem Feld.
-// Vorher standen die Sätze offen unter den Feldern und verlängerten jede Zeile.
-function Info({ text }: { text: string }) { return <InfoBlase>{text}</InfoBlase> }
-// Aufklappmenü (index.css .vrc-menu): schliesst nach der Wahl eines Eintrags und bei Klick daneben
-function menuZu(e: React.SyntheticEvent) { const d = (e.currentTarget as HTMLElement).closest('details'); if (d) d.open = false }
-function Menu({ label, klasse, titel, children }: { label: React.ReactNode; klasse?: string; titel?: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLDetailsElement>(null)
-  useEffect(() => {
-    const zu = (ev: Event) => { const d = ref.current; if (d?.open && !d.contains(ev.target as Node)) d.open = false }
-    const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && ref.current) ref.current.open = false }
-    document.addEventListener('pointerdown', zu); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', zu); document.removeEventListener('keydown', esc) }
-  }, [])
-  return (
-    <details ref={ref} className={`vrc-menu${klasse ? ` ${klasse}` : ''}`}>
-      <summary title={titel}>{label}</summary>
-      <div>{children}</div>
-    </details>
-  )
-}
-// Stelle des Karten-Markers und Fahrtrichtung der Seite A (Street View; in der Kopfzeile und in der Planung)
-type Ort = { lat: number; lon: number; peilung?: number }
-// Google Street View an der Stelle des Karten-Markers, Blick in Fahrtrichtung der Seite A;
-// Google Maps URLs (map_action=pano) sucht das nächste Panorama
-function StreetViewLink({ ort, stil }: { ort: Ort; stil?: React.CSSProperties }) {
-  return (
-    <a href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ort.lat.toFixed(6)},${ort.lon.toFixed(6)}`
-             + (ort.peilung != null ? `&heading=${Math.round(ort.peilung)}` : '')}
-       target="_blank" rel="noopener noreferrer"
-       title={`Google Street View an der Stelle des Markers${ort.peilung != null ? ', Blick in Fahrtrichtung der Seite A' : ''} (öffnet Google Maps)`}
-       style={{ ...kleinKnopfStyle, color: 'var(--text-muted)', fontWeight: 400, fontSize: 14, padding: '4px 10px', textDecoration: 'none', ...stil }}>
-      Street View ↗
-    </a>
-  )
-}
 
 // ── Eingaben einer Fahrtrichtung (Seite A oder B, strecke.ts: Seite) ─────────
 // Was je Fahrtrichtung verschieden sein kann: Führungsform samt Breite, Parkierung rechts,
@@ -995,895 +720,96 @@ function ErgebnisBox({ bewertung, vergleich, felder, fehlt, offen, routentyp, ci
   )
 }
 
-// ── Aufteilung planen (aufteilung.ts) ────────────────────────────
-// Der Querschnitt wird von Hand aus Teilen zusammengestellt; die App schlägt nichts vor
-//. Sie zeigt die Bilanz gegen die verfügbare Fahrbahnbreite, die
-// Prüfung je Teil und die Note mit dieser Aufteilung neben der von heute (dieselbe Bewertung).
-const TEIL_FARBE: Record<TeilPruefung['status'], string> = {
-  ok: '#15803d', 'zu schmal': '#b91c1c', 'zu breit': '#b91c1c', 'unter Richtwert': '#a16207', leer: '#9a3412',
-  'keine Vorgabe': 'var(--text-muted)',
-}
-
-// AV auf der Karte während der Planung (nur Karten-Abschnitte in Städten mit AV)
-interface PlanAv { gezeigt: boolean; laden: boolean; park: boolean; zeigen: () => void; ausblenden: () => void; markierungLaden?: boolean }
-const AV_LEGENDE: [string, string][] = [['Strasse_Weg', 'Strasse'], ['Trottoir', 'Trottoir'], ['Verkehrsinsel', 'Verkehrsinsel'], ['Gebaeude', 'Gebäude']]
-
-// Auswahl der Teile, thematisch gruppiert (TEIL_GRUPPEN)
-function TeilOptionen() {
-  return <>{TEIL_GRUPPEN.map(([g, xs]) => (
-    <optgroup key={g} label={g}>{xs.map(x => <option key={x} value={x}>{TEIL_LABEL[x]}</option>)}</optgroup>
-  ))}</>
-}
-const PFEIL_ZEICHEN: Record<Pfeil, string> = { links: '←', geradeaus: '↑', rechts: '→' }
-const PFEIL_NAME: Record<Pfeil, string> = { links: 'links', geradeaus: 'geradeaus', rechts: 'rechts' }
-
-// ── Massnahmenvorschlag (seit 17.10.2026 Bern, seit 20.10.2026 alle Städte mit Planung; vorschlag.ts) ──
-// Erste Massnahme in der Rangfolge, die die Note auf ZIEL (5,5) bringt; Note und Masse nach der Stadt (Ersatz Bern).
-// Je eine Zeile ohne und mit Randsteinanpassung; «Übernehmen» ersetzt die Teile (danach frei änderbar), ebenso bei jeder Alternative.
-function VorschlagKasten({ section, a, onChange, city }: { section: Section; a: Aufteilung; onChange: (a: Aufteilung) => void; city: Stadt }) {
-  const breiten = CITIES[city].breiten
-  const ta = trottoirAnpassung(section, a, city)
-  const aendert = !!ta && ta.frei.A + ta.frei.B + ta.fehlt.A + ta.fehlt.B > 0.001
-  // verfügbare Fahrbahnbreite der Planung (Feld oben), sonst die des Abschnitts
-  const fb = Number.isFinite(a.fahrbahn) ? a.fahrbahn : section.fahrbahnbreite
-  const ohne = useMemo(() => vorschlagRechnen(section, Number.isFinite(fb) ? fb : null, city, breiten), [section, fb, city, breiten])
-  // mit Randsteinanpassung, so weit wie möglich (vorschlagMitRandstein): taMit sind die Trottoirs, mit denen der Vorschlag rechnet
-  const mitR = useMemo(() => (ta && aendert && Number.isFinite(fb) ? vorschlagMitRandstein(section, fb, ta, city, breiten) : null),
-    [section, fb, a.fussnetz, city])   // eslint-disable-line react-hooks/exhaustive-deps
-  const mit = mitR?.v ?? null, taMit = mitR?.ta ?? ta
-  // Was die Randsteinanpassung an den Trottoirs tut, je Seite
-  const trText = taMit && aendert ? (['A', 'B'] as const).filter(s => Number.isFinite(taMit.ist[s])).map(s =>
-    taMit.fehlt[s] > 0.001 ? `Seite ${s} ${numDE(taMit.ist[s], 2)} → ${numDE(taMit.ist[s] + taMit.fehlt[s], 2)} m`
-        + ((taMit.verfehlt?.[s] ?? 0) > 0.001 ? ` (Vorgabe ${numDE(taMit.vorgabe, 2)} m um ${numDE(taMit.verfehlt![s], 2)} m verfehlt)` : '')
-      : (taMit.verfehlt?.[s] ?? 0) > 0.001 ? `Seite ${s} ${numDE(taMit.ist[s], 2)} m bleibt (Vorgabe ${numDE(taMit.vorgabe, 2)} m um ${numDE(taMit.verfehlt![s], 2)} m verfehlt)`
-      : taMit.frei[s] > 0.001 ? `Seite ${s} ${numDE(taMit.ist[s], 2)} m, bis ${numDE(taMit.vorgabe, 2)} m schmaler möglich`
-      : `Seite ${s} ${numDE(taMit.ist[s], 2)} m wie die Vorgabe`).join(' · ') : ''
-  const trZeile = trText ? `${taMit?.verfehlt ? 'Trottoirs so weit wie möglich' : 'Trottoirs auf die Vorgabe'}: ${trText}` : ''
-  const zeile = (titel: string, v: Vorschlag | null, randstein: TrottoirAnpassung | null, ersatz?: string, zusatz?: string) => {
-    if (!v) return (
-      <div style={{ padding: '6px 0', borderTop: '1px solid var(--border-subtle)' }}>
-        <b>{titel}:</b> <span style={{ color: 'var(--text-muted-strong)' }}>{ersatz}</span>
-      </div>
-    )
-    const plan = (v.erreicht || v.teilweise) && v.rang ? aufteilungAusVorschlag(section, a, v, randstein) : null
-    const planNote = plan ? bewerteAufteilung(section, plan, city, breiten).note : null
-    return (
-      <div style={{ padding: '6px 0', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-          <b>{titel}:</b>{' '}
-          {v.erreicht === true && v.rang === 0 && <span>Die Note erreicht schon {ZIEL_TEXT} (vollständig erfüllt); keine Massnahme nötig.</span>}
-          {v.erreicht === true && v.rang != null && v.rang > 0 && (
-            <span>{v.text} <span style={{ color: 'var(--text-muted-strong)' }}>(Note {
-              v.noteVor != null ? numDE(v.noteVor, 1) : '–'} → {v.noteNach != null ? numDE(v.noteNach, 1) : '–'})</span></span>
-          )}
-          {/* Ziel nicht erreichbar, aber eine Verbesserung (seit 24.10.2026): die bestmögliche mit dem Erfüllungsgrad, den sie bringt */}
-          {v.teilweise && v.rang != null && v.noteNach != null && (<>
-            <span>{v.text} <span style={{ color: 'var(--text-muted-strong)' }}>(Note {
-              v.noteVor != null ? numDE(v.noteVor, 1) : '–'} → {numDE(v.noteNach, 1)})</span></span>
-            <div style={{ fontSize: 12, color: '#92400e' }}>
-              Bestmögliche Verbesserung: erreicht «{erfuellungsgrad(v.noteNach)}», nicht {ZIEL_TEXT} (vollständig erfüllt); {v.blocker}.
-            </div>
-          </>)}
-          {v.erreicht !== true && !v.teilweise && <span style={{ color: '#92400e' }}>kein Vorschlag: {v.blocker}</span>}
-          {zusatz && <div style={{ fontSize: 12, color: 'var(--text-muted-strong)' }}>{zusatz}</div>}
-          {v.alternativen.map((alt, j) => {
-            const altPlan = aufteilungAusVorschlag(section, a, { ...v, text: alt.text, noteNach: alt.noteNach, k: alt.k }, randstein)
-            return (
-              <div key={j} style={{ fontSize: 12, color: 'var(--text-muted-strong)', display: 'flex', gap: 8, alignItems: 'center',
-                                    flexWrap: 'wrap', marginTop: 3 }}>
-                <span style={{ flex: '1 1 220px' }}>{alt.art === 'pilot' ? 'Oder im Pilot'
-                  : v.erreicht ? 'Alternative' : 'Nur im Pilot möglich'}: {alt.text} → {numDE(alt.noteNach, 1)}
-                  {alt.art && <> («{erfuellungsgrad(alt.noteNach)}»)</>}</span>
-                <button type="button" disabled={!altPlan} onClick={() => altPlan && onChange(altPlan)}
-                        title={altPlan ? 'Ersetzt die Elemente der Planung durch diese Alternative; danach frei änderbar'
-                          : 'Verfügbare Fahrbahnbreite fehlt: zuerst «aus AV ermitteln» oder eintragen'}
-                        style={{ ...kleinKnopfStyle, fontSize: 12, padding: '3px 8px', color: altPlan ? 'var(--accent)' : 'var(--text-faint)',
-                                 borderColor: 'var(--accent)', cursor: altPlan ? 'pointer' : 'default' }}>
-                  Alternative übernehmen
-                </button>
-              </div>
-            )
-          })}
-          {v.vermerk && <div style={{ fontSize: 12, color: '#92400e' }}>{v.vermerk}</div>}
-          {/* Alle Varianten (seit 27.10.2026): je Stufe, Parkierung und Pilot die beste, die den Erfüllungsgrad hebt */}
-          {(v.alle?.length ?? 0) > 1 && (
-            <details style={{ marginTop: 4, fontSize: 12 }}>
-              <summary style={{ cursor: 'pointer', color: 'var(--accent)' }}>Alle Varianten ({v.alle!.length})</summary>
-              <div style={{ color: 'var(--text-muted)', margin: '2px 0 4px' }}>
-                Je Stufe der Rangfolge und je Parkierung (bleibt, eine Seite weg, beide weg) die beste Variante, die den Erfüllungsgrad
-                von heute hebt; nach Note geordnet.
-              </div>
-              {v.alle!.map((x, j) => {
-                const xPlan = aufteilungAusVorschlag(section, a, { ...v, text: x.text, noteNach: x.noteNach, k: x.k, rang: x.rang }, randstein)
-                const istVorschlag = x.text === v.text
-                return (
-                  <div key={j} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '3px 0',
-                                        borderTop: j ? '1px dashed var(--border-subtle)' : undefined, color: 'var(--text-muted-strong)' }}>
-                    <span style={{ flex: '1 1 220px' }}>
-                      {numDE(x.noteNach, 1)} («{erfuellungsgrad(x.noteNach)}») · {RANG_TEXT[x.rang]} · {x.text}{istVorschlag ? ' (= Vorschlag)' : ''}
-                    </span>
-                    {/* der Vorschlag selbst ohne eigenen Knopf: der grosse «Übernehmen» der Zeile tut dasselbe */}
-                    {!istVorschlag && (
-                      <button type="button" disabled={!xPlan} onClick={() => xPlan && onChange(xPlan)}
-                              title={xPlan ? 'Ersetzt die Elemente der Planung durch diese Variante; danach frei änderbar'
-                                : 'Verfügbare Fahrbahnbreite fehlt: zuerst «aus AV ermitteln» oder eintragen'}
-                              style={{ ...kleinKnopfStyle, fontSize: 12, padding: '3px 8px', color: xPlan ? 'var(--accent)' : 'var(--text-faint)',
-                                       borderColor: 'var(--accent)', cursor: xPlan ? 'pointer' : 'default' }}>
-                        Übernehmen
-                      </button>
-                    )}
-                  </div>
-                )
-              })}
-            </details>
-          )}
-          {plan && planNote !== v.noteNach && (
-            <div style={{ fontSize: 12, color: '#92400e' }}>
-              In der Planung ergibt sich Note {planNote != null ? numDE(planNote, 1) : '–'}: Die Einbahn mit Velogegenverkehr
-              kennt die Planung nicht als eigenes Teil; sie liest dort Velostreifen.
-            </div>
-          )}
-        </div>
-        {(v.erreicht || v.teilweise) && v.rang != null && v.rang > 0 && (
-          <button type="button" disabled={!plan} onClick={() => plan && onChange(plan)}
-                  title={plan ? 'Ersetzt die Elemente der Planung durch den Vorschlag; danach frei änderbar'
-                    : 'Verfügbare Fahrbahnbreite fehlt: zuerst «aus AV ermitteln» oder eintragen'}
-                  style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: plan ? 'var(--accent)' : 'var(--text-faint)',
-                           cursor: plan ? 'pointer' : 'default' }}>
-            Übernehmen
-          </button>
-        )}
-      </div>
-    )
-  }
-  return (
-    <details className="vrc-klappe" open style={{ background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 8,
-                                                  padding: '8px 12px', marginBottom: 10, fontSize: 14 }}>
-      <summary style={{ fontWeight: 700, color: 'var(--text-strong)' }}>Vorschlag</summary>
-      {zeile('Ohne Randsteinanpassung', ohne, null)}
-      {zeile('Mit Randsteinanpassung', mit, taMit, !ta
-        ? (fussnetzOptionen(city).length === 0 ? 'Für diese Stadt gibt es kein Fussverkehrsnetz mit Trottoir-Vorgabe; nur ohne Randsteinanpassung.'
-          : !a.fussnetz ? 'Fussverkehrsnetz wählen (oben); die Trottoirs kommen dann auf dessen Vorgabe.'
-          : 'Trottoirs aus der AV fehlen: zuerst «AV auf der Karte zeigen».')
-        : 'Die Trottoirs entsprechen genau der Vorgabe des Fussverkehrsnetzes; wie ohne Randsteinanpassung.', trZeile)}
-      {/* Erklärung als Fussnote (seit 22.10.2026 nach dem Ergebnis, vorher davor). Die Rangfolge steht seit 27.10.2026 nur hier, als
-          Liste mit der Stufe der Vorschläge («Rang 2, Kernfahrbahn» in der Vorschlagszeile verwirrte) */}
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-        Vorgeschlagen wird die erste Massnahme in der Rangfolge, die die Note auf mindestens {ZIEL_TEXT} bringt (vollständig erfüllt);
-        reicht keine, die bestmögliche Verbesserung. «Übernehmen» setzt sie als Startpunkt, danach ist alles frei änderbar.
-        <details style={{ marginTop: 4 }}>
-          <summary style={{ cursor: 'pointer' }}>Rangfolge der Massnahmen</summary>
-          <ol style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-            {[1, 2, 3, 4, 5, 6, 7].map(r => {
-              const bei = [ohne?.rang === r && (ohne.erreicht || ohne.teilweise) ? 'ohne' : '', mit?.rang === r && (mit.erreicht || mit.teilweise) ? 'mit' : ''].filter(Boolean)
-              return (
-                <li key={r} style={bei.length ? { fontWeight: 700, color: 'var(--text-strong)' } : undefined}>
-                  {RANG_TEXT[r]}{bei.length ? ` ← Vorschlag ${bei.join(' und ')} Randsteinanpassung` : ''}
-                </li>
-              )
-            })}
-          </ol>
-          <div style={{ marginTop: 2 }}>Unter gleicher Stufe: weniger Parkierung weg, weniger Eingriffe, eine Seite vor beiden, bessere Note.</div>
-          {/* «in dieser Rangfolge fehlten die Varianten mit Randsteinanpassung, oder?» */}
-          <div style={{ marginTop: 2 }}>
-            Die Randsteinanpassung ist keine Stufe: Beide Zeilen gehen dieselbe Rangfolge durch, «mit Randsteinanpassung» mit den
-            Trottoirs auf der Vorgabe des Fussverkehrsnetzes (ein Umbau), also mit entsprechend breiterer oder schmalerer Fahrbahn.
-          </div>
-        </details>
-      </div>
-    </details>
-  )
-}
-
-function AufteilungPlanen({ section, heute, city, rA, rB, onChange, av, onFahrbahnbreite, fbLaden, onBericht, onQuerschnitt, onQuerschnittVerwerfen, onAlsHeute, onHeute, onFahrbahnAusHeute, onHeuteBestaetigt, ort, onTeileMessen, kartenAktionen }: {
-  onHeute?: (teile: Teil[]) => void         // Elemente von heute von Hand setzen (Liste «Heute», seit 25.10.2026)
-  onFahrbahnAusHeute?: (m: number) => void   // Fahrbahnbreite = Summe der Fahrbahnelemente von heute (gemessen von Hand)
-  onHeuteBestaetigt?: () => void             // Schritt 1 erledigt: heute geprüft, die Planung beginnt (seit 25.10.2026)
-  kartenAktionen?: React.ReactNode        // Abschnitt ohne Karte: gewählte Segmente übernehmen / teilen, direkt im Hinweis
-  ort?: Ort                               // Street View auch in der Planung
-  onQuerschnitt?: () => void              // Querschnitt am Luftbild aufnehmen (seit 20.10.2026)
-  onTeileMessen?: (teil?: { ziel: 'plan' | 'heute'; nr?: number }) => void   // Teil für Teil am Luftbild messen (seit 21.10.2026); mit Teil: dessen Breite
-  onQuerschnittVerwerfen?: () => void     // den von Hand aufgenommenen Querschnitt von heute verwerfen
-  onAlsHeute?: () => void                 // die Elemente der Planung als Querschnitt von heute setzen (seit 23.10.2026)
-  section: Section
-  heute: AbschnittErgebnis               // Bewertung des Abschnitts wie eingegeben
-  city: CityId
-  rA: string | null; rB: string | null   // Fahrtrichtung der Seiten (ausgeschrieben), falls bekannt
-  onChange: (a: Aufteilung | undefined) => void
-  av?: PlanAv
-  onFahrbahnbreite?: () => void           // verfügbare Fahrbahnbreite aus der AV (Median der Querschnitte)
-  fbLaden?: boolean
-  onBericht?: () => void                  // Bericht (Druckansicht, als PDF) öffnen
-}) {
-  const a = section.aufteilung
-  // Ziehen einer Zeile (Drag and Drop): gezogenes Teil und Zeile, über der es gerade schwebt
-  const [zieh, setZieh] = useState<number | null>(null)
-  const mobil = useMobil()
-  const [mehr, setMehr] = useState<Set<number>>(new Set())   // aufgeklappte Zweitzeilen (Mobile)
-  const [ueber, setUeber] = useState<number | null>(null)
-  // Hinweis unter der Skizze, z. B. «Kernfahrbahn ersetzt die zweite Fahrspur»; mit «rueck» lässt sich der Stand
-  // davor wiederherstellen (Rückgängig nach dem Entfernen eines Elements, seit 22.10.2026)
-  const [planHinweis, setPlanHinweis] = useState<{ text: string; rueck?: Teil[] } | ''>('')
-  // Skizze: automatisch nur «Heute», solange die Planung unverändert ist, sonst beide; von Hand umschaltbar (seit 22.10.2026)
-  const [skizzeWahl, setSkizzeWahl] = useState<'auto' | 'heute' | 'plan' | 'beide'>('auto')
-  // «Haltestelle einfügen» (seit 20.10.2026): Seite und Typ (Querschnitte HS 1, 2, 4, 5 des Masterplans), nur Typen der Stadt
-  const hsVorlagen = HS_VORLAGEN.filter(t => haltestellenTypen(city).includes(t))
-  const [hsSeite, setHsSeite] = useState<'A' | 'B'>('A')
-  const [hsWahl, setHsWahl] = useState<Haltestellentyp>(hsVorlagen[0] ?? 'keine')
-  // Welche Elemente die Liste bearbeitet (seit 25.10.2026: die Breiten von heute von
-  // Hand setzen, damit die Fahrbahn von heute zur gemessenen passt): die Planung oder den Querschnitt von heute
-  const [liste, setListe] = useState<'plan' | 'heute'>('plan')
-  // Ohne Planung nichts (seit 22.10.2026): der Einstieg ist der Reiter «Planen» bzw. «Aufteilung planen» in der
-  // Kopfzeile des Abschnitts; der Werbekasten unter jedem Ergebnis ist weg.
-  if (!a) return null
-
-  const breiten = CITIES[city].breiten
-  const rt: Routentyp = section.routentyp || 'Velohauptroute'
-  const ausgang = startAufteilung(section, city, CITIES[city].breiten)
-  // Schritt 1 (seit 25.10.2026): zuerst den Querschnitt von heute fertigstellen (aus AV und Luftbild vorbelegt,
-  // von Hand anpassen oder messen); erst nach «Heute stimmt» gibt es Vorschlag und Planung
-  const schritt1 = !section.heuteBestaetigt && !!onHeute && !!onHeuteBestaetigt
-  const heuteListe = (schritt1 || liste === 'heute') && !!onHeute
-  // L: die Elemente, die die Liste gerade bearbeitet (Planung oder heute)
-  const L = heuteListe ? ausgang.teile : a.teile
-  // Mit Tempo aus dem Vorschlag («Tempo 30») gelten Lichtraum, Trottoir und Kernfahrbahn für das neue Tempo (nur in der Planung)
-  const sp = a.tempo != null && !heuteListe ? { ...section, speed: a.tempo } : section
-  const umfeld = umfeldVon(sp, L, a.fussnetz, city)
-  const einbahn = section.richtung === 'eine'
-  const links = linksDerMitte(L)
-  const richtungText = (r: Richtung) => (r === 'beide' ? 'beide Richtungen (Gegenverkehr)'
-    : r === 'A' ? `Richtung Seite A${rA ? ` (${rA})` : ''}, von hinten` : `Richtung Seite B${rB ? ` (${rB})` : ''}, von vorne`)
-  const vorgabe = (art: TeilArt, bild?: Bild) => standardBreite({ art, breite: NaN, bild }, rt, breiten, umfeld)
-  // Anderes Bild: Hatte das Teil noch die vorbelegte Breite, gilt die des neuen Bilds (Lastwagen 3,50 statt 3,00).
-  const bildWechsel = (i: number, t: Teil, bild: Bild) => {
-    const alt = vorgabe(t.art, t.bild)
-    aendere(i, { ...t, bild, breite: Math.abs(t.breite - alt) < 1e-9 ? vorgabe(t.art, bild) : t.breite })
-  }
-  const setTeile = (teile: Teil[]) => (heuteListe ? onHeute!(teile) : onChange({ ...a, teile }))
-  const aendere = (i: number, t: Teil) => setTeile(L.map((x, j) => (j === i ? t : x)))
-  // Rest der Fahrbahn für ein Fahrbahnelement (seit 27.10.2026: Fahrbahn, Velostreifen und eine Spur gemessen → die
-  // zweite Spur ist bekannt): Fahrbahnbreite minus die übrigen Fahrbahnelemente; null, wenn nichts zu tun ist
-  const fbZiel = heuteListe ? section.fahrbahnbreite : a.fahrbahn
-  const restFuer = (i: number): number | null => {
-    if (!istFahrbahnTeil(L[i]) || !Number.isFinite(fbZiel)) return null
-    const andere = L.reduce((m, x, j) => (j !== i && istFahrbahnTeil(x) && Number.isFinite(x.breite) ? m + x.breite : m), 0)
-    const rest = Math.round((fbZiel - andere) * 100) / 100
-    return rest > 0 && !(Math.abs(rest - L[i].breite) < 0.005) ? rest : null
-  }
-  // Breite in 10-cm-Schritten (auf 5 cm gerundet, nicht unter 0); leer → ab der Vorgabe
-  const schritt = (i: number, t: Teil, d: number) => {
-    const basis = Number.isFinite(t.breite) ? t.breite : vorgabe(t.art, t.bild)
-    if (Number.isFinite(basis)) aendere(i, { ...t, breite: Math.max(0, auf5cm(basis + d)), angenommen: undefined })
-  }
-  // Andere Art; eine Kernfahrbahn ersetzt die Fahrspuren beider Richtungen:
-  // die übrigen Fahrspuren, Fahrbahnen ohne Mittellinie und Tramspuren fallen weg, ihre Breite geht in den
-  // Kern (4,50–5,50 m); ein Rest bleibt in der Bilanz sichtbar.
-  const artWechsel = (i: number, art: TeilArt) => {
-    // Artwechsel behält die eingetragene Breite (seit 21.10.2026); ohne Breite bleibt das Teil leer
-    if (art !== 'Kernfahrbahn') { aendere(i, { art, breite: L[i].breite }); setPlanHinweis(''); return }
-    const spur = (x: Teil) => x.art === 'Fahrspur' || x.art === 'Gemeinsam' || x.art === 'Tram' || x.art === 'Kernfahrbahn'
-    const weg = L.filter((x, j) => j !== i && spur(x))
-    const summe = [L[i], ...weg].filter(spur).reduce((m, x) => m + (Number.isFinite(x.breite) ? x.breite : 0), 0)
-    const kern: Teil = { art, breite: Math.min(5.5, Math.max(4.5, auf5cm(summe))) }
-    setTeile(L.flatMap((x, j) => (j === i ? [kern] : spur(x) ? [] : [x])))
-    setPlanHinweis(weg.length ? { text: `Kernfahrbahn ersetzt ${weg.length === 1 ? 'die zweite Fahrspur' : `${weg.length} weitere Fahrspuren`}; `
-      + `ihre Breite ist im Kern (${numDE(kern.breite, 2)} m).`, rueck: L } : '')
-  }
-  const einfuegen = (an: number, art: TeilArt) => {
-    if (!art) return
-    // neues Teil ohne Breite: die Vorgabe steht in der Prüfung, eingetragen wird von Hand oder gemessen
-    const t = [...L]; t.splice(an, 0, { art, breite: NaN })
-    setTeile(t)
-  }
-  const schiebe = (i: number, d: number) => {
-    const j = i + d
-    if (j < 0 || j >= L.length) return
-    const t = [...L];[t[i], t[j]] = [t[j], t[i]]
-    setTeile(t)
-  }
-  // Teil von «von» an die Stelle «nach» setzen (die übrigen rücken nach)
-  const verschiebe = (von: number, nach: number) => {
-    if (von === nach) return
-    const t = [...L], [x] = t.splice(von, 1)
-    t.splice(nach, 0, x)
-    setTeile(t)
-  }
-  const ziehEnde = () => { setZieh(null); setUeber(null) }
-  const entfernen = (i: number, t: Teil) => {
-    setTeile(L.filter((_, j) => j !== i))
-    setPlanHinweis({ text: `Element ${i + 1} (${TEIL_LABEL[t.art]}${Number.isFinite(t.breite) ? `, ${numDE(t.breite, 2)} m` : ''}) entfernt.`, rueck: L })
-  }
-  const massstab = Math.max(breiteCm(ausgang.teile), breiteCm(a.teile))
-  const unveraendert = JSON.stringify(a.teile) === JSON.stringify(ausgang.teile)
-  const skizze = schritt1 ? 'heute' : skizzeWahl === 'auto' ? (unveraendert ? 'heute' : 'beide') : skizzeWahl
-  const detailSelect: React.CSSProperties = { ...selectStyle, padding: '4px 6px', fontSize: 'var(--fs-feld)', minWidth: 0 }
-  const aq = mitSeitenraum(a, section), b = bilanz(aq), bt = bilanzText(aq, b)
-  const plan = bewerteAufteilung(section, a, city, breiten)
-  const planFehlt = [...new Set(plan.seiten.flatMap(se => se.fehlt))]
-  const kern = pruefeKernfahrbahn(sp, a.teile, city)
-  const NoteMarke = ({ note }: { note: number | null }) => note == null
-    ? <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>—</span>
-    : <span style={{ background: noteColor(note).bg, color: noteColor(note).fg, borderRadius: 8,
-                     padding: '3px 10px', fontWeight: 800, fontSize: 15, whiteSpace: 'nowrap' }}>
-        <Beurteilung note={note} />
-      </span>
-  const seiteName = (s: 'A' | 'B') => (s === 'A' ? `Seite A${rA ? ` (Richtung ${rA})` : ''}` : `Seite B${rB ? ` (Richtung ${rB})` : ''}`)
-  const formText = (f: Seite) => `${formAnzeige(f.ist) || '—'}${Number.isFinite(f.breite) ? ` ${numDE(f.breite, 2)} m` : ''}` +
-    `${f.parkenRechts === 'ja' ? ', neben Parkierung' : ''}`
-
-  // Kasten «Schritt 1» (seit 25.10.2026): oben mit Erklärung, unten nach der Liste (nach dem Hinunterscrollen ist alles
-  // geprüft) knapp mit Status und Knopf
-  const schritt1Kasten = (unten: boolean) => {
-    // Stand der Spurbreiten: aus dem Luftbild, noch gesucht, oder gleichmässig verteilt (mit Grund)
-    const mp = markierungPasst(section, ausgang)
-    const status = section.querschnittHeute ? 'Der Querschnitt von heute ist von Hand gesetzt.'
-      : av?.markierungLaden ? 'Suche die Markierungen im Luftbild …'
-      : !section.markierung ? (section.candIds?.length ? 'Die Spurbreiten kommen mit der AV aus dem Luftbild.' : 'Ohne Abschnitt von der Karte keine Messung: Breiten von Hand.')
-      : mp?.passt ? `Breiten der Fahrbahnelemente aus den Markierungen im Luftbild (${mp.querschnitte} von ${section.markierung.stuecke.length} Querschnitten)`
-        + `${mp.parkOhneLinie ? `; die Parkierung Seite ${mp.parkOhneLinie === 'a' ? 'A' : 'B'} hat keine Randlinie, sie ist mit ${numDE((ft => ft[mp.parkOhneLinie === 'a' ? ft.length - 1 : 0]?.breite ?? NaN)(ausgang.teile.filter(t => istFahrbahnTeil(t) && !t.versetzt)), 2)} m vom Randstück abgezogen` : ''}; bitte prüfen.`
-      : !section.markierung.breiten.length ? 'Im Luftbild keine Markierungen erkannt: die Spuren sind gleichmässig verteilt.'
-      : mp?.unplausibel ? `Im Luftbild erkannt, aber nicht glaubhaft (${mp.unplausibel}): die Spuren sind gleichmässig verteilt; bitte messen.`
-      : `Im Luftbild ${section.markierung.stuecke.join(', ')} Stücke je Querschnitt erkannt, die Ausgangslage hat ${mp?.erwartet} Fahrbahnelemente: die Spuren sind gleichmässig verteilt (Linie im Schatten, verdeckt oder fehlend, oder Parkierung bzw. Velostreifen im Reiter «Bewerten» anders erfasst).`
-    // Hinweis aufs gelesene Luftbild: in Bern liest die Suche zwei Bilder, die Querschnitte können aus einem
-    // anderen Bild stammen als dem Kartenhintergrund
-    const lb = section.markierung?.luftbild
-    const bildHinweis = !section.markierung || section.querschnittHeute || av?.markierungLaden ? null
-      : lb === 'beide' ? 'Gelesen wurden zwei Luftbilder: das Orthofoto der Stadt Bern vom 19.03.2026 und SWISSIMAGE 2024 (swisstopo); '
-        + 'jeder Querschnitt in beiden. Die Breiten können darum aus einem anderen Bild stammen als dem Kartenhintergrund.'
-      : lb ? `Gelesen: ${LUFTBILD_NAME[lb]}.` : null
-    return (
-      <div style={{ margin: unten ? '12px 0 4px' : '0 0 10px', padding: '10px 12px', borderRadius: 8, background: '#f0fdfa', border: '1px solid #99f6e4', fontSize: 14 }}>
-        <div style={{ fontWeight: 700, color: 'var(--text-strong)' }}>{unten ? 'Schritt 1 von 2: alles geprüft?' : 'Schritt 1 von 2: Querschnitt von heute prüfen'}</div>
-        {!unten && <div style={{ color: 'var(--text-muted-strong)', marginTop: 2 }}>
-          Die Breiten kommen aus der amtlichen Vermessung (Fahrbahn, Trottoirs) und dem Luftbild (Spuren, Velostreifen).
-          Unten in der Liste anpassen, mit 📏 am Luftbild messen oder mit «Messen › Querschnitt am Luftbild» neu aufnehmen.
-          Erst danach beginnt die Planung mit dem Vorschlag.
-        </div>}
-        <div style={{ marginTop: 4, fontWeight: 600, color: mp && !mp.passt ? '#92400e' : 'var(--text-strong)' }}>{status}</div>
-        {bildHinweis && !unten && <div style={{ marginTop: 2, fontSize: 12, color: 'var(--text-muted)' }}>{bildHinweis}</div>}
-        <button type="button" onClick={() => { onHeuteBestaetigt!(); setListe('plan'); setPlanHinweis('') }} disabled={!!av?.markierungLaden}
-                style={{ marginTop: 8, border: 'none', borderRadius: 8, padding: '7px 14px', fontSize: 14, fontWeight: 600,
-                         background: av?.markierungLaden ? 'var(--text-faint)' : 'var(--accent)', color: '#fff', cursor: av?.markierungLaden ? 'default' : 'pointer' }}>
-          Heute stimmt: weiter zur Planung
-        </button>
-      </div>
-    )
-  }
-
-  return (
-    <div id={`plan-${section.id}`} style={{ scrollMarginTop: 64 }}>
-      <div style={{ ...seiteKastenStyle, marginTop: 0 }}>
-        {/* Ohne Abschnitt von der Karte fehlen Fahrbahnbreite, Trottoirs, AV und Parkfelder */}
-        {!section.candIds?.length && (
-          <div className="vrc-anleitung" style={{ marginBottom: 8 }}>
-            <strong>Zuerst einen Abschnitt auf der Karte wählen:</strong> auf eine Strasse tippen oder oben eine Strasse suchen,
-            dann «Segmente in Strecke übernehmen». Ist das Segment zu lang oder zu kurz, lässt es sich vorher mit «✂ Segment teilen»
-            an der gewünschten Stelle schneiden. Ohne Abschnitt von der Karte fehlen Fahrbahnbreite, Trottoirs, amtliche Vermessung
-            und Parkfelder; dann bleibt nur die Planung von Hand.
-            {kartenAktionen}
-          </div>
-        )}
-        <div style={kastenKopfStyle}>
-          <NumberField label="Verfügbare Fahrbahnbreite ohne Randsteinanpassung (Bordstein–Bordstein)" unit="m" value={a.fahrbahn} step={0.1}
-                       onChange={v => onChange({ ...a, fahrbahn: v })} />
-          <NumberField label="Heute ausserhalb der Fahrbahn (Trottoirs beider Seiten)" unit="m" value={aq.seitenraum ?? NaN} step={0.1}
-                       onChange={v => onChange({ ...a, seitenraum: v })} />
-          {/* Vorgabe der Trottoirs je Stadt: Bern Fussverkehrsnetz, Zürich Bedeutung des Stadtraums, Basel
-              Fusswegnetz (Auswahl); Luzern nach Tempo und Velostreifen (nur Hinweis, keine Auswahl) */}
-          {fussnetzOptionen(city).length > 0 ? (
-          <label style={{ ...fieldStyle, flex: '1 1 200px' }}>
-            <FieldLabel label={city === 'zurich' ? 'Bedeutung des Stadtraums (Vorgabe Trottoir)'
-              : city === 'basel' ? 'Fusswegnetz (Vorgabe Trottoir)' : 'Fussverkehrsnetz (Vorgabe Trottoir)'}
-              chip={<Info text={
-                a.fussnetzQuelle === 'geoportal' && city === 'bern'
-                  ? `Aus dem Richtplan Fussverkehr (${a.fussnetz === 'basis' ? 'auf dem Basisnetz' : 'nicht auf dem Basisnetz'}). «Publikumsintensiv» steht nicht in den Daten und ist von Hand zu wählen.`
-                : a.fussnetzQuelle === 'geoportal' && city === 'basel'
-                  ? `Aus dem Teilrichtplan Fuss- und Wanderwege (${a.fussnetz === 'bs_kanton' ? 'kantonales Netz' : a.fussnetz === 'bs_stadt' ? 'kommunales Netz' : 'nicht im Fusswegnetz'}).`
-                : city === 'zurich'
-                  ? 'Lichte Breite nach dem Leitfaden Fussverkehr; dazu kommen Umfeldzuschläge (z. B. +0,50 m neben Tempo 50 ohne Velostreifen, +1,50 m bei ÖV-Haltestellen).'
-                : city === 'bern' ? 'Vorgabe der Trottoirbreite nach dem Masterplan Fussverkehr der Stadt Bern, je nach Netz; aus dem Richtplan Fussverkehr vorbelegt, wo er den Abschnitt kennt.'
-                : 'Vorgabe der Trottoirbreite nach dem Fusswegnetz der Stadt.'} />} />
-            <select value={a.fussnetz && FUSSNETZ[a.fussnetz]?.stadt === city ? a.fussnetz : ''} style={selectStyle}
-                    onChange={e => onChange({ ...a, fussnetz: (e.target.value || undefined) as FussNetz | undefined, fussnetzQuelle: undefined })}>
-              <option value="">— nicht gewählt —</option>
-              {fussnetzOptionen(city).map(k => (
-                <option key={k} value={k}>{FUSSNETZ[k].label} (≥ {numDE(FUSSNETZ[k].min, 2)} m)</option>
-              ))}
-            </select>
-          </label>
-          ) : city === 'luzern' ? (
-            <span style={{ flex: '1 1 200px', fontSize: 12, color: 'var(--text-muted-strong)', alignSelf: 'flex-end' }}>
-              Trottoir nach den Standards des Kantons Luzern: 2,50 m mit Velostreifen oder unter Tempo 50, sonst 3,00 m;
-              mindestens 2,00 m (Stadt Luzern).
-            </span>
-          ) : null}
-          {onFahrbahnbreite && (
-            <button type="button" onClick={onFahrbahnbreite} disabled={fbLaden}
-                    title="Aus der amtlichen Vermessung: Median der Querschnitte alle 5 m entlang des Abschnitts"
-                    style={{ ...kleinKnopfStyle, padding: '8px 10px', alignSelf: 'flex-end', cursor: fbLaden ? 'default' : 'pointer' }}>
-              {fbLaden ? 'Ermittle …' : 'aus AV ermitteln'}
-            </button>
-          )}
-        </div>
-        {/* Werkzeugleiste in drei Gruppen (seit 22.10.2026; vorher sieben gleichwertige Knöpfe, die auf dem Handy aus dem
-            Panel liefen): Messen (ein Menü), Ansicht (AV, Street View, Bericht), Zurücksetzen (Menü rechts) */}
-        <div style={{ display: 'flex', gap: '8px 16px', alignItems: 'center', flexWrap: 'wrap', margin: '2px 0 10px' }}>
-          {(onQuerschnitt || onTeileMessen) && (
-            <Menu klasse="voll" label="📏 Messen" titel="Breiten am Luftbild messen: ganzer Querschnitt oder Element für Element">
-              {onQuerschnitt && (
-                <button type="button" onClick={e => { menuZu(e); onQuerschnitt() }}>
-                  📐 Querschnitt am Luftbild
-                  <small>Quer über die Strasse an jeder Grenze klicken; jedes Stück wird ein Element (als heute oder in die Planung)</small>
-                </button>
-              )}
-              {onTeileMessen && (
-                <button type="button" onClick={e => { menuZu(e); onTeileMessen() }}>
-                  📏 Element für Element
-                  <small>Jede Messung als neues Element anfügen oder auf ein bestehendes übertragen (Planung oder heute)</small>
-                </button>
-              )}
-            </Menu>
-          )}
-          <span role="group" aria-label="Ansicht" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-            {av && (
-              <button type="button" onClick={av.gezeigt ? av.ausblenden : av.zeigen} disabled={av.laden} aria-pressed={av.gezeigt}
-                      title="Amtliche Vermessung (Strasse, Trottoir, Inseln, Gebäude) und Parkfelder über dem Luftbild"
-                      style={{ ...kleinKnopfStyle, cursor: av.laden ? 'default' : 'pointer',
-                               ...(av.gezeigt ? { background: 'var(--bg)', borderColor: 'var(--text-muted)' } : {}) }}>
-                {av.laden ? 'Lade AV …' : av.gezeigt ? 'AV ausblenden' : 'AV zeigen'}
-              </button>
-            )}
-            {ort && <StreetViewLink ort={ort} />}
-            {onBericht && (
-              <button type="button" onClick={onBericht} style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                      title="Druckansicht mit Luftbild, Skizzen, Prüfung, Bewertung und Quellen; als PDF speichern über den Druckdialog">
-                Bericht / PDF
-              </button>
-            )}
-          </span>
-          <span style={{ flex: 1 }} />
-          <Menu klasse="rechts" label="Zurücksetzen">
-            <button type="button" onClick={e => { menuZu(e); onChange(startAufteilung(section, city, CITIES[city].breiten)); setPlanHinweis('') }}>
-              Auf heute zurücksetzen
-              <small>Eigene Änderungen verwerfen und wieder vom Querschnitt von heute ausgehen</small>
-            </button>
-            <button type="button" onClick={e => { menuZu(e); onChange(undefined) }}>
-              Planung verwerfen
-              <small>Die Planung dieses Abschnitts löschen</small>
-            </button>
-          </Menu>
-        </div>
-        {schritt1 ? schritt1Kasten(false) : <VorschlagKasten section={section} a={a} onChange={onChange} city={city} />}
-        {a.tempo != null && (
-          <div className="vrc-anleitung" style={{ marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ flex: 1 }}>Mit der Planung gilt Tempo {a.tempo} statt {Number.isFinite(section.speed) ? section.speed : '–'} km/h
-              (aus dem Vorschlag); Note und Prüfung rechnen damit.</span>
-            <button type="button" onClick={() => onChange({ ...a, tempo: undefined })} style={kleinKnopfStyle}>Tempo wie heute</button>
-          </div>
-        )}
-        {/* AV auf der Karte: Legende, solange sie zu sehen ist (der Knopf steht in der Werkzeugleiste) */}
-        {av?.gezeigt && (
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8, fontSize: 12 }}>
-            <span style={{ color: 'var(--text-muted)' }}>AV auf der Karte:</span>
-            {[...AV_LEGENDE.map(([art, text]) => [AV_FARBEN[art], text]),
-                            ...(av.park ? [[PARK_FARBE, 'Parkfeld'], [PARKVERBOT_FARBE, 'Parkverbotsfeld'], [ZWEIRAD_FARBE, 'Velo-/Motorradfeld']] : [])].map(([farbe, text]) => (
-              <span key={text} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-muted-strong)' }}>
-                <span style={{ width: 12, height: 12, borderRadius: 2, background: farbe, border: '1px solid rgba(0,0,0,0.25)' }} />
-                {text}
-              </span>
-            ))}
-          </div>
-        )}
-        {/* Skizze: heute und Planung untereinander, im selben Massstab; Umschalter (seit 22.10.2026), solange die Planung
-            unverändert ist nur «Heute» */}
-        <div style={{ background: '#fff', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: '6px 10px', marginBottom: 10 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted-strong)' }}>
-            <span>Skizze:</span>
-            <span role="group" aria-label="Skizze" style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-              {([['heute', 'Heute'], ['plan', 'Planung'], ['beide', 'Beide']] as const).map(([w, label]) => (
-                <button key={w} type="button" aria-pressed={skizze === w} onClick={() => setSkizzeWahl(w)}
-                        style={{ border: 'none', borderRadius: 0, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                                 background: skizze === w ? 'var(--accent)' : '#fff', color: skizze === w ? '#fff' : 'var(--text)' }}>
-                  {label}
-                </button>
-              ))}
-            </span>
-            {unveraendert ? <span>Die Planung ist noch wie heute.</span> : onAlsHeute && (
-              // Ausgangslage von Hand (Parkierung ergänzen, Breiten ändern): in der Liste unten
-              // bearbeiten und hier als «heute» setzen; danach ist die Planung wieder gleich wie heute
-              <button type="button" onClick={onAlsHeute} style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                      title="Die Elemente der Planung werden zum Querschnitt von heute (Ausgangslage); so lassen sich Parkierung, Breiten und Elemente der Ausgangslage von Hand setzen">
-                Planung als heute übernehmen
-              </button>
-            )}
-          </div>
-          {(() => {
-            // Tempo, DTV und Routentyp in der Zeichnung (seit 24.10.2026); die Planung mit ihrem Tempo, falls der Vorschlag Tempo 30 setzt
-            const route = section.routentyp ? (CITIES[city].routenOptions?.find(o => o.value === section.routentyp)?.label ?? section.routentyp) : ''
-            const kw = (tempo: number) => kennwerteText({ tempo, dtv: section.dtv, dtvAngenommen: dtvAssumed(section, city), route })
-            return (<>
-              {skizze !== 'plan' && <QuerschnittSkizze titel="Heute" teile={ausgang.teile} einbahn={section.richtung === 'eine'} massstabCm={massstab} richtungen={{ a: rA, b: rB }}
-                                                       kennwerte={kw(section.speed)} />}
-              {skizze !== 'heute' && <QuerschnittSkizze titel="Planung" teile={a.teile} einbahn={section.richtung === 'eine'} massstabCm={massstab} richtungen={{ a: rA, b: rB }}
-                                                        kennwerte={kw(a.tempo ?? section.speed)} />}
-            </>)
-          })()}
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-            Von links nach rechts in Fahrtrichtung der Seite A gesehen (links der Rand der Seite B).{' '}
-            {section.querschnittHeute || section.gesamtbreite != null ? (
-              <>{section.querschnittHeute ? `«Heute» ist von Hand am Luftbild aufgenommen (${section.querschnittHeute.teile.length} Elemente). ` : ''}
-                {section.gesamtbreite != null ? `Ganzer Querschnitt am Luftbild gemessen: ${numDE(section.gesamtbreite, 2)} m. ` : ''}
-                {onQuerschnittVerwerfen && (
-                  <button type="button" onClick={onQuerschnittVerwerfen}
-                          style={{ border: 'none', background: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontSize: 'inherit', textDecoration: 'underline' }}>
-                    Verwerfen (wieder aus den Eingaben und der AV)
-                  </button>
-                )}{' '}</>
-            ) : <>«Heute» ist die Ausgangslage aus den Eingaben des Abschnitts{section.trottoir ? ' und den Trottoirs aus der AV' : ''}. </>}
-            Illustrationen (Personen, Velos, Fahrzeuge vom Auto bis zum Tram, auch schräg und seitlich parkierte Autos, Ausstattung,
-            Pfeilmarkierungen): <a href="https://streetmix.net" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>Streetmix</a>,{' '}
-            <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de" target="_blank" rel="noopener noreferrer"
-               style={{ color: 'inherit' }}>CC BY-SA 4.0</a>. Boden, Masse und Markierungsstriche sind eigene Zeichnung.
-          </div>
-        </div>
-
-        {planHinweis && (
-          <div role="status" style={{ fontSize: 12, marginBottom: 6, padding: '6px 10px', borderRadius: 8, background: '#eff6ff',
-                                      border: '1px solid #bfdbfe', color: '#1e3a8a', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ flex: 1 }}>{planHinweis.text}</span>
-            {planHinweis.rueck && (
-              <button type="button" onClick={() => { setTeile(planHinweis.rueck!); setPlanHinweis('') }}
-                      style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}>↩ Rückgängig</button>
-            )}
-            <button type="button" onClick={() => setPlanHinweis('')} style={kleinKnopfStyle} aria-label="Hinweis schliessen">✕</button>
-          </div>
-        )}
-        {/* Umschalter der Liste: Planung oder heute (seit 25.10.2026); in Schritt 1 bearbeitet die Liste immer heute */}
-        {onHeute && (() => {
-          const sum = (ts: Teil[]) => Math.round(ts.reduce((m, t) => m + (Number.isFinite(t.breite) ? t.breite : 0), 0) * 100) / 100
-          const fbHeute = sum(ausgang.teile.filter(istFahrbahnTeil)), fbMass = section.fahrbahnbreite
-          const spuren = ausgang.teile.filter(t => t.art === 'Fahrspur' || t.art === 'Tram').length
-          const diff = Number.isFinite(fbMass) ? Math.round((fbHeute - fbMass) * 100) / 100 : NaN
-          return (
-            <div style={{ margin: '4px 0 10px' }}>
-              {!schritt1 && <div role="group" aria-label="Elemente bearbeiten" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted-strong)' }}>
-                <span>Elemente bearbeiten:</span>
-                <span style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                  {([['plan', 'Planung'], ['heute', 'Heute (Ausgangslage)']] as const).map(([w, label]) => (
-                    <button key={w} type="button" aria-pressed={liste === w} onClick={() => { setListe(w); setPlanHinweis('') }}
-                            style={{ border: 'none', borderRadius: 0, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                                     background: liste === w ? 'var(--accent)' : '#fff', color: liste === w ? '#fff' : 'var(--text)' }}>
-                      {label}
-                    </button>
-                  ))}
-                </span>
-              </div>}
-              {heuteListe && (
-                <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 8, fontSize: 12, lineHeight: 1.45,
-                              background: '#f8fafc', border: '1px solid var(--border-subtle)', color: 'var(--text-muted-strong)' }}>
-                  Die Liste setzt den Querschnitt von heute. Die Note von heute rechnet weiter mit den Angaben im Reiter «Bewerten».
-                  {!section.querschnittHeute && spuren >= 2 && ' Die Fahrspuren sind aus der Fahrbahnbreite gleichmässig verteilt (OSM nennt keine Spurbreiten); hier anpassen.'}
-                  <div style={{ marginTop: 2, fontWeight: 600, color: Number.isFinite(diff) && Math.abs(diff) > 0.005 ? '#991b1b' : 'var(--text-strong)' }}>
-                    Fahrbahnelemente heute {numDE(fbHeute, 2)} m{Number.isFinite(fbMass) ? ` · Fahrbahn ${numDE(fbMass, 2)} m${section.quelle.fahrbahnbreite === 'av' ? ' (AV)' : section.quelle.fahrbahnbreite === 'gemessen' ? ' (gemessen)' : ''}` : ''}
-                    {Number.isFinite(diff) && Math.abs(diff) > 0.005 ? ` · ${numDE(Math.abs(diff), 2)} m ${diff > 0 ? 'zu viel' : 'zu wenig'}` : Number.isFinite(diff) ? ' · stimmt' : ''}
-                  </div>
-                  {/* Die AV-Fahrbahn ist der Median über den ganzen Abschnitt; eine Messung an einer Stelle weicht davon ab (Kirchenfeldstrasse:
-                      Aufweitung für die Abbiegespur). Dann die Fahrbahn auf die Summe der Elemente setzen (seit 25.10.2026). */}
-                  {Number.isFinite(diff) && Math.abs(diff) > 0.005 && fbHeute > 0 && onFahrbahnAusHeute && (
-                    <div style={{ marginTop: 4, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span>Die Fahrbahn aus der AV ist der Median über den ganzen Abschnitt; eine Messung an einer Stelle weicht davon ab.</span>
-                      <button type="button" onClick={() => onFahrbahnAusHeute(fbHeute)} style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}>
-                        Fahrbahn = {numDE(fbHeute, 2)} m setzen
-                      </button>
-                    </div>
-                  )}
-                  {section.querschnittHeute && onQuerschnittVerwerfen && (
-                    <button type="button" onClick={onQuerschnittVerwerfen}
-                            style={{ border: 'none', background: 'none', padding: 0, marginTop: 2, color: 'var(--accent)', cursor: 'pointer', fontSize: 'inherit', textDecoration: 'underline' }}>
-                      Heute wieder aus den Eingaben und der AV
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )
-        })()}
-        {/* Haltestelle einfügen: Querschnitt nach dem Masterplan auf einer Seite, danach frei änderbar (nur in der Planung) */}
-        {hsVorlagen.length > 0 && !heuteListe && (
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 12, margin: '2px 0 8px',
-                        color: 'var(--text-muted-strong)' }}
-               title="Setzt auf der Seite die Elemente der Haltestelle nach dem Masterplan (Trottoir, Velofläche, Abstand, Wartebereich); Fahrspuren und Tram bleiben">
-            Haltestelle einfügen:
-            <select value={hsSeite} onChange={e => setHsSeite(e.target.value as 'A' | 'B')} aria-label="Seite der Haltestelle"
-                    style={{ ...selectStyle, flex: '0 0 auto' }}>
-              <option value="A">Seite A{rA ? ` (${rA})` : ''}</option>
-              {!einbahn && <option value="B">Seite B{rB ? ` (${rB})` : ''}</option>}
-            </select>
-            <select value={hsWahl} onChange={e => setHsWahl(e.target.value as Haltestellentyp)} aria-label="Haltestellentyp"
-                    style={{ ...selectStyle, flex: '0 1 260px', minWidth: 0 }}>
-              {hsVorlagen.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <button type="button" style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                    onClick={() => { onChange(haltestelleEinfuegen(a, einbahn ? 'A' : hsSeite, hsWahl, rt, city)); setPlanHinweis('') }}>
-              Einfügen
-            </button>
-            {a.haltestellentyp && (Object.entries(a.haltestellentyp) as ['A' | 'B', Haltestellentyp][]).map(([s, t]) => (
-              <span key={s}>· Seite {s}: {t}</span>
-            ))}
-          </div>
-        )}
-        {/* Elemente (seit 22.10.2026 zweistufig, vorher bis zu zwölf Bedienelemente in einer Zeile): Hauptzeile mit Griff ⠿
-            (Drag and Drop), Nummer, Art, Breite (−/+/📏) und ✕; darunter gedämpft die Einzelheiten (Bild, Pfeil, Parkierung,
-            Richtung, Verschieben auf Touch-Geräten, Einfügen dahinter); dann die Prüfung */}
-        {L.map((t, i) => {
-          const p = pruefeTeil(t, rt, breiten, { ...umfeld, halt: haltUmfeld(L, i, section, heuteListe ? ausgang : a), seite: linksDerMitte(L)[i] ? 'B' : 'A' })
-          const bilder = BILDER[t.art]
-          const marks = markierungenFuer(t.art)
-          const richtungen = richtungenFuer(t.art, einbahn)
-          return (
-            <div key={i} className={`vrc-el${mehr.has(i) ? ' offen' : ''}`}
-                 onDragOver={e => { if (zieh == null) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (ueber !== i) setUeber(i) }}
-                 onDrop={e => { e.preventDefault(); if (zieh != null) verschiebe(zieh, i); ziehEnde() }}
-                 style={{ padding: '6px 0',
-                          opacity: zieh === i ? 0.45 : 1,
-                          borderTop: ueber === i && zieh != null && zieh > i ? '2px solid var(--accent)'
-                            : i ? '1px solid var(--border-subtle)' : '2px solid transparent',
-                          borderBottom: ueber === i && zieh != null && zieh < i ? '2px solid var(--accent)' : '2px solid transparent' }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span draggable title="Ziehen zum Verschieben" aria-hidden className="vrc-el-griff"
-                      onDragStart={e => {
-                        setZieh(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i))
-                        const zeile = e.currentTarget.parentElement?.parentElement
-                        if (zeile) e.dataTransfer.setDragImage(zeile, 12, 16)
-                      }}
-                      onDragEnd={ziehEnde}
-                      style={{ cursor: 'grab', fontSize: 16, color: 'var(--text-muted)', padding: '0 2px', userSelect: 'none' }}>⠿</span>
-                <span style={{ width: 18, fontSize: 12, color: 'var(--text-muted)', textAlign: 'right' }}>{i + 1}</span>
-                <select value={t.art} aria-label={`Element ${i + 1}`} style={{ ...selectStyle, flex: '1 1 180px', minWidth: 0 }}
-                        onChange={e => artWechsel(i, e.target.value as TeilArt)}>
-                  <TeilOptionen />
-                </select>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                  <button type="button" className="vrc-el-pm" onClick={() => schritt(i, t, -0.1)} style={{ ...kleinKnopfStyle, padding: '5px 8px' }}
-                          aria-label={`Element ${i + 1} 10 cm schmaler`} title="10 cm schmaler">−</button>
-                  <NumberField kompakt label={`Breite Element ${i + 1}`} unit="m" value={t.breite} step={0.05}
-                               onChange={v => aendere(i, { ...t, breite: v, angenommen: undefined })} />
-                  <button type="button" className="vrc-el-pm" onClick={() => schritt(i, t, 0.1)} style={{ ...kleinKnopfStyle, padding: '5px 8px' }}
-                          aria-label={`Element ${i + 1} 10 cm breiter`} title="10 cm breiter">+</button>
-                  {onTeileMessen && (
-                    <button type="button" onClick={() => onTeileMessen({ ziel: heuteListe ? 'heute' : 'plan', nr: i })}
-                            style={{ ...kleinKnopfStyle, padding: '5px 7px', marginLeft: 4, borderColor: 'var(--accent)', color: 'var(--accent)' }}
-                            aria-label={`Breite Element ${i + 1} am Luftbild messen`} title="Breite dieses Elements am Luftbild messen">📏</button>
-                  )}
-                </span>
-                {/* Mobile (index.css .vrc-el-mehr): die Zweitzeile auf- und zuklappen (seit 28.10.2026) */}
-                <button type="button" className="vrc-el-mehr" aria-expanded={mehr.has(i)}
-                        onClick={() => setMehr(m => { const n = new Set(m); if (n.has(i)) n.delete(i); else n.add(i); return n })}
-                        aria-label={`Einzelheiten Element ${i + 1}`} title="Bild, Pfeil, Richtung, Verschieben, Einfügen"
-                        style={{ ...kleinKnopfStyle, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' }}>
-                  {mehr.has(i) ? '▴' : '⋯'}
-                </button>
-                <button type="button" onClick={() => entfernen(i, t)} style={{ ...kleinKnopfStyle, marginLeft: mobil ? 0 : 'auto' }}
-                        aria-label={`Element ${i + 1} entfernen`} title="Element entfernen (Rückgängig im Hinweis)">✕</button>
-              </div>
-              {/* Einzelheiten: Bild (was darauf steht), Pfeil, Anordnung der Parkierung, Richtung, Verschieben, Einfügen */}
-              <div className="vrc-el-zweit" style={{ display: 'flex', gap: '4px 8px', alignItems: 'center', flexWrap: 'wrap', paddingLeft: 26, marginTop: 4 }}>
-                {(() => {
-                  const rest = restFuer(i)
-                  return rest != null && (
-                    <button type="button" onClick={() => aendere(i, { ...t, breite: rest, angenommen: undefined })}
-                            style={{ ...kleinKnopfStyle, padding: '3px 8px', fontSize: 12 }}
-                            title={`Breite = Fahrbahn ${numDE(fbZiel, 2)} m minus die übrigen Fahrbahnelemente`}>
-                      = Rest {numDE(rest, 2)} m
-                    </button>
-                  )
-                })()}
-                {t.art === 'Velostreifen' && (
-                  <UeblicheMasse werte={VELOSTREIFEN_UEBLICH} wert={t.breite} label={`Übliche Breite Velostreifen Element ${i + 1}`}
-                                 onWahl={v => aendere(i, { ...t, breite: v, angenommen: undefined })} />
-                )}
-                {bilder && (
-                  <select value={bildVon(t)} aria-label={`Bild Element ${i + 1}`} title="Was auf dem Element steht (Skizze; bei der Fahrspur auch die Vorgabe)"
-                          onChange={e => bildWechsel(i, t, e.target.value as Bild)} style={{ ...detailSelect, flex: '0 1 150px' }}>
-                    {bilder.map(b => <option key={b} value={b}>{BILD_LABEL[b]}</option>)}
-                  </select>
-                )}
-                {/* Pfeil auf dem Element als Knopfgruppe («keine Markierung» als Auswahl war missverständlich);
-                    die Richtungen einzeln ein- und ausschalten, damit auch «geradeaus und rechts» geht (OSM turn:lanes) */}
-                {marks.length > 0 && (() => {
-                  const an = pfeileVon(t.markierung)
-                  return (
-                    <span role="group" aria-label={`Pfeil auf Element ${i + 1}`} title={`Pfeil auf dem Element (Skizze): ${MARKIERUNG_LABEL[markierungAus(an)]}`}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-muted-strong)' }}>
-                      Pfeil
-                      <span style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                        {PFEILE.map(pf => {
-                          const ein = an.includes(pf)
-                          return (
-                            <button key={pf} type="button" aria-pressed={ein} title={`${PFEIL_NAME[pf]} ${ein ? 'aus' : 'ein'}`}
-                                    onClick={() => aendere(i, { ...t, markierung: markierungAus(ein ? an.filter(x => x !== pf) : [...an, pf]) })}
-                                    style={{ border: 'none', borderRadius: 0, padding: '3px 8px', fontSize: 14, fontWeight: 700, cursor: 'pointer',
-                                             background: ein ? 'var(--accent)' : '#fff', color: ein ? '#fff' : 'var(--text)' }}>
-                              {PFEIL_ZEICHEN[pf]}
-                            </button>
-                          )
-                        })}
-                      </span>
-                    </span>
-                  )
-                })()}
-                {/* Anordnung der Parkierung: längs, schräg, senkrecht; gemessen «schräg oder senkrecht» */}
-                {t.art === 'Parkierung' && (
-                  <select value={t.parkart === 'schraeg' && t.winkel ? `s${t.winkel}` : t.parkart ?? 'laengs'} aria-label={`Anordnung Parkierung Element ${i + 1}`}
-                          title="Anordnung der Parkfelder"
-                          onChange={e => {
-                            const wahl = e.target.value as 'laengs' | 's45' | 's60' | 'schraeg' | 'quer' | 'tief'
-                            // Längs: Vorgabe. Schräg/senkrecht: eine gemessene Tiefe bleibt, sonst
-                            // nach den Normalien Stadt Bern vorbelegt (schräg 45° 4,90, 60° 5,25, senkrecht 5,00 m)
-                            const { parkart: _a, tiefeGemessen: _b, winkel: _w, ...rest } = t
-                            if (wahl === 'laengs') { aendere(i, { ...rest, breite: vorgabe('Parkierung'), angenommen: undefined }); return }
-                            const pa = wahl === 's45' || wahl === 's60' ? 'schraeg' : wahl
-                            const winkel = wahl === 's45' ? 45 : wahl === 's60' ? 60 : undefined
-                            aendere(i, { ...rest, parkart: pa, ...(winkel ? { winkel } : {}), ...(t.tiefeGemessen ? { tiefeGemessen: true } : {}),
-                              angenommen: undefined, breite: t.tiefeGemessen || pa === 'tief' ? t.breite : parkTiefeVorbelegt(pa, winkel) })
-                          }}
-                          style={{ ...detailSelect, flex: '0 1 170px' }}>
-                    <option value="laengs">längs</option>
-                    <option value="s60">schräg 60°</option>
-                    <option value="s45">schräg 45°</option>
-                    {t.parkart === 'schraeg' && !t.winkel && <option value="schraeg">schräg (Winkel offen)</option>}
-                    <option value="quer">senkrecht</option>
-                    {(t.parkart === 'tief' || t.tiefeGemessen) && <option value="tief">schräg oder senkrecht (offen)</option>}
-                  </select>
-                )}
-                {t.art === 'Parkierung' && (
-                  <label title="Parkierung hinter dem Randstein, auf der Trottoirfläche: ausserhalb der Fahrbahn (Bilanz, Skizze); bewertet weiter als Parkierung"
-                         style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text)' }}>
-                    <input type="checkbox" checked={!!t.trottoirniveau}
-                           onChange={e => aendere(i, { ...t, trottoirniveau: e.target.checked || undefined })} />
-                    auf Trottoirniveau
-                  </label>
-                )}
-                {/* Versetzte Parkierung: abwechselnd Seite A und B */}
-                {(t.art === 'Parkierung' || (t.art === 'Sicherheitsstreifen' && t.versetzt)) && (
-                  <label title="Parkierung an anderer Stelle als die Parkierung gegenüber (abwechselnd Seite A und B): zählt nicht zur Breite des Querschnitts und wird nicht gezeichnet; bewertet weiter als Parkierung"
-                         style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text)' }}>
-                    <input type="checkbox" checked={!!t.versetzt}
-                           onChange={e => aendere(i, { ...t, versetzt: e.target.checked || undefined })} />
-                    versetzt
-                  </label>
-                )}
-                {richtungen.length > 1 && (
-                  <select value={richtungVon(t, links[i], einbahn)} aria-label={`Richtung Element ${i + 1}`}
-                          title="Fahrtrichtung (Skizze: Fahrzeug von vorne oder hinten, Richtung der Pfeile)"
-                          onChange={e => aendere(i, { ...t, richtung: e.target.value as Richtung })}
-                          style={{ ...detailSelect, flex: '0 1 220px' }}>
-                    {richtungen.map(r => <option key={r} value={r}>{richtungText(r)}</option>)}
-                  </select>
-                )}
-                {/* Verschieben mit Pfeilen nur auf Touch-Geräten (index.css .nur-touch), wo Drag and Drop je nach Browser fehlt */}
-                <span className="nur-touch" style={{ gap: 4 }}>
-                  <button type="button" onClick={() => schiebe(i, -1)} disabled={i === 0} style={{ ...kleinKnopfStyle, padding: '4px 8px' }}
-                          aria-label={`Element ${i + 1} nach links`} title="nach links">←</button>
-                  <button type="button" onClick={() => schiebe(i, 1)} disabled={i === L.length - 1} style={{ ...kleinKnopfStyle, padding: '4px 8px' }}
-                          aria-label={`Element ${i + 1} nach rechts`} title="nach rechts">→</button>
-                </span>
-                {/* Einfügen direkt hinter diesem Element; die Art wird gleich hier gewählt (vorher kam
-                    jedes neue Element an den rechten Rand und musste verschoben werden). */}
-                <select value="" onChange={e => einfuegen(i + 1, e.target.value as TeilArt)}
-                        aria-label={`Neues Element hinter Element ${i + 1} einfügen`} title="Neues Element hinter dieser Zeile einfügen (in der Skizze rechts davon)"
-                        style={{ ...kleinKnopfStyle, padding: '4px 8px', marginLeft: 'auto' }}>
-                  <option value="" disabled hidden>＋ dahinter</option>
-                  <TeilOptionen />
-                </select>
-              </div>
-              <span style={{ display: 'block', paddingLeft: 26, marginTop: 2, fontSize: 12, fontWeight: 600, color: TEIL_FARBE[p.status] }}>
-                {pruefungText(t, p)}
-                {t.angenommen && (
-                  <span style={{ display: 'block', fontWeight: 500, color: '#92400e' }}>
-                  Breite heute unbekannt (keine Angabe in OSM, nicht gemessen): Richtwert als Breite angenommen. Am Luftbild messen
-                    (📏 neben dem Feld oder «📏 Am Luftbild messen» bei der Seite) oder hier eintragen.
-                  </span>
-                )}
-              </span>
-            </div>
-          )
-        })}
-        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          {L.length ? (
-            <>«＋ dahinter» fügt ein Element hinter der Zeile ein, in der Skizze rechts davon. Ganz links (Rand der Seite B):{' '}
-              <select value="" onChange={e => einfuegen(0, e.target.value as TeilArt)} aria-label="Neues Element ganz links einfügen"
-                      style={{ ...kleinKnopfStyle, padding: '4px 8px' }}>
-                <option value="" disabled hidden>＋ ganz links</option>
-                <TeilOptionen />
-              </select></>
-          ) : (
-            <select value="" onChange={e => einfuegen(0, e.target.value as TeilArt)} aria-label="Element hinzufügen" style={selectStyle}>
-              <option value="" disabled hidden>+ Element hinzufügen …</option>
-              <TeilOptionen />
-            </select>
-          )}
-        </div>
-
-        {/* Schritt 1 nochmals am Ende der Liste: nach dem Hinunterscrollen ist alles geprüft */}
-        {schritt1 && schritt1Kasten(true)}
-
-        {/* Bilanz über den ganzen Querschnitt (bilanz, bilanzText) */}
-        <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, fontSize: 14,
-                      ...(bt.fehlmass
-                        ? { background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }
-                        : { background: '#fff', border: '1px solid var(--border-subtle)', color: 'var(--text)' }) }}>
-          {bt.kopf} · <strong>{bt.ergebnis}</strong>
-          {bt.zusatz.length > 0 && <span style={{ fontSize: 12 }}> · {bt.zusatz.join(' · ')}</span>}
-        </div>
-
-        {/* Kernfahrbahn: Bedingungen des Masterplans (Q 5) */}
-        {kern.length > 0 && (
-          <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, fontSize: 12,
-                        ...(kern.some(k => k.streng)
-                          ? { background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }
-                          : { background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e' }) }}>
-            <strong>Kernfahrbahn:</strong>
-            <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-              {kern.map(k => <li key={k.text}>{k.text}</li>)}
-            </ul>
-          </div>
-        )}
-
-        {/* Note mit der Aufteilung neben der von heute */}
-        <div style={{ marginTop: 12, display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center', fontSize: 14 }}>
-          <span>Heute <NoteMarke note={heute.note} /></span>
-          <span>Mit dieser Aufteilung <NoteMarke note={plan.note} /></span>
-        </div>
-        <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted-strong)' }}>
-          {plan.seiten.map(se => (
-            <div key={se.seite}>
-              {plan.seiten.length > 1 || section.richtung === 'eine' ? seiteName(se.seite) : 'Beide Seiten'}: {formText(se.felder)}
-              {plan.seiten.length > 1 && se.bewertung && <> → <Beurteilung note={se.bewertung.note} /></>}
-            </div>
-          ))}
-          {plan.note == null && planFehlt.length > 0 && <div>Für die Note fehlt: {aufzaehlen(planFehlt)}.</div>}
-          {Number.isFinite(b.rest) && b.rest < -0.005 &&
-            <div style={{ color: '#991b1b' }}>Die Elemente haben im verfügbaren Querschnitt keinen Platz; die Note setzt voraus, dass sie passen.</div>}
-        </div>
-        {/* Erläuterung: ein Satz sichtbar, der Rest in einer Klappe (aus der fgsCheck-Sitzung
-            weitergeleitet); im Bericht steht alles offen unter «Annahmen und Hinweise» und «Quellen». */}
-        <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>
-          {city === 'bern'
-            ? 'Geprüft werden die Breiten nach den Masterplänen Velo- und Fussverkehr der Stadt Bern, dem Lichtraum nach SN 640 201 und einzelnen eigenen Festlegungen; die Note rechnet wie oben.'
-            : `Geprüft werden die Breiten nach den ${STANDARD_QUELLE[city]} und dem Lichtraum nach SN 640 201; was dort fehlt, nach dem Berner Masterplan (gekennzeichnet). Die Note rechnet wie oben.`}
-          <details className="vrc-klappe" style={{ marginTop: 4 }}>
-            <summary style={{ fontWeight: 600, color: 'var(--text-muted-strong)' }}>Was geprüft wird, Annahmen und Quellen</summary>
-            <div style={{ marginTop: 4 }}>
-            Trottoirs werden gegen das Fussverkehrsnetz geprüft. Die Bilanz zählt den ganzen Querschnitt, sobald die Breite ausserhalb der Fahrbahn von heute bekannt ist; der Bordstein darf dabei wandern. Eine Kernfahrbahn ändert die
-            Note nicht; bewertet werden die Velostreifen an ihren Rändern. Nicht geprüft: Mittelinseln,
-            Abbiegespuren; von der Haltestelle nur die Breite (Wartehäuschen und Warteraum). DTV, Tempo,
-            Routentyp und die Bewertung der Haltestelle gelten wie oben eingegeben.
-            {!section.routentyp && ' Ohne Routentyp gelten einheitlich die Werte der Velohauptroute (Annahme).'}
-            {' '}Richtwerte und Vorgaben: {STANDARD_QUELLE[city]}
-            {city !== 'bern' && '; was diese nicht regeln, nach dem Masterplan Veloinfrastruktur Stadt Bern (in der Prüfung als «Ersatz Bern» gekennzeichnet)'};
-            Trottoirs: {FUSS_QUELLE[city]}; Lichtraum von Lastwagen und Bus nach SN 640 201, Tram 2,80 m
-            (1,40 m ab Gleisachse, Masterplan Bern).
-            {city !== 'bern' && ' Die Fahrbahn ohne Mittellinie wird nach den Mindestbreiten der Stadt geprüft.'} Jede Fahrspur ist ab 3,00 m gültig. Ein Velostreifen direkt neben einer
-            Trennung mit Pfosten gilt als geschützter Velostreifen; Veloabstellplatz und Parklet zählen nicht als Parkierung.
-            {av?.gezeigt && ` Karte: ${avQuelle(cfgFuer(section).avKanton ?? 'Schweiz')}${av.park && cfgFuer(section).parkierung ? `; Parkfelder: ${PARK_QUELLE[cfgFuer(section).parkierung!]}` : ''}.`}
-            </div>
-          </details>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ── Karte für einen Abschnitt: Eingaben + Bewertung je Seite ─────────────────
 // Aufbau (seit 14.10.2026): gemeinsame Grunddaten und ÖV-Angebot, dann die Seiten — ein
 // gemeinsamer Kasten, solange beide gleich sind, sonst je ein Kasten für Seite A und Seite B
 // (eigene Werte oder nicht bewertet) — und das Ergebnis je bewertete Seite. Die Abschnittsnote
 // ist die schlechtere Seite (bewertung.ts).
-function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChange, onTauschen, onLuftbild, onMessen, onFahrbahnbreite, fbLaden, av, onBericht, onRemove, canRemove, onHover, breitenQuelle, city, ort, laengeM, onQuerschnitt, tab = 'bewerten', onTab, kartenAktionen }: {
+// Daten des Bestandesplans eines Abschnitts (App.bestandLaden): PlanBestand (segmentplanung.ts: Abwicklung, AV und Parkfelder
+// abgewickelt, Fahrbahnränder, OSM-Objekte, null solange sie laden); fehler, wenn die AV nicht kam. Die Plandaten rechnet seit
+// 12.11.2026 (Etappe E4) segmentplanung.planDatenVon, ohne React und testbar.
+interface BestandAnzeige extends PlanBestand { fehler?: string }
+
+// Übersichtspläne (seit 12.11.2026, Reiter «Planen»): der Plan von oben im Massstab mit der geplanten Aufteilung; lädt den Bestand
+// (AV, Parkfelder, OSM) nach, falls der Reiter «Bestand» noch nicht offen war. Seit 13.11.2026 (Plan «Drei Pläne», P4) mit dem
+// Schalter «Planung | Änderungen» statt heute und Planung untereinander: nur ein Plan auf einmal, gerechnet mit
+// planDatenVon(…, 'planung' | 'aenderung'). Der Bestandesplan liegt im Reiter «Bestand».
+function PlanungsPlan({ section, bestand, onBestandLaden, segmentZeilen, segmentAv, segmentNummern, city, massstab, onMassstab, onHoverSegment, onBestandBericht, onFgs }: {
+  section: Section; bestand?: BestandAnzeige; onBestandLaden?: () => void; segmentZeilen?: SegmentZeile[]; segmentAv?: Map<number, SegmentAv>
+  segmentNummern?: Map<number, string>; city: CityId; massstab: Massstab; onMassstab?: (m: Massstab) => void
+  onHoverSegment?: (id: number | null) => void; onBestandBericht?: (luftbild: boolean, modus?: PlanArt) => void
+  onFgs?: (k: FgsKlick) => void   // Klick auf einen FGS im Plan (seit 14.11.2026, Plan A5)
+}) {
+  const [offen, setOffen] = useState(false)
+  const [modus, setModus] = useState<'planung' | 'aenderung'>('planung')
+  // nur bei offener Klappe gerechnet (die Planung je Segment braucht den Katalog jedes Segments)
+  const daten = useMemo(() => (offen && bestand && !bestand.fehler ? planDatenVon(section, bestand, segmentZeilen ?? [], segmentAv, segmentNummern, city, modus) : null),
+    [offen, section, bestand, segmentZeilen, segmentAv, segmentNummern, city, modus])
+  useEffect(() => { if (offen && !bestand) onBestandLaden?.() }, [offen, bestand, onBestandLaden])
+  const knopf = (aktiv: boolean) => ({ border: '1px solid var(--accent)', background: aktiv ? 'var(--accent)' : '#fff', color: aktiv ? '#fff' : 'var(--accent)',
+                                      borderRadius: 8, padding: '3px 10px', fontSize: 13, fontWeight: 600, cursor: 'pointer' })
+  return (
+    <details className="vrc-klappe" open={offen} onToggle={e => setOffen((e.currentTarget as HTMLDetailsElement).open)} style={{ marginBottom: 10, fontSize: 13 }}>
+      <summary style={{ fontWeight: 700 }}>Übersichtspläne <span style={{ fontWeight: 400, color: 'var(--text-muted-strong)' }}>· Planung und Änderungen von oben im Massstab, mit Luftbild und Druck als Rollenblatt</span></summary>
+      <p className="klein" style={{ margin: '4px 0 6px' }}>Drei Pläne: den Bestandesplan (heute) zeigt der Reiter «Bestand». Hier der Übersichtsplan der Planung: die Aufteilung je Segment aus dem Konzept des Abschnitts als neuer Ist-Zustand, aufgehobene Parkfelder fehlen; wo das Konzept in einem Segment keinen Platz hat, steht dort die beste eigene Variante mit dem Grund. Und der Änderungsplan: Bestehend schwarz, Neu rot, Entfernen gelb-olive, mit der Parkplatzbilanz. Trottoirs, Inseln und die Objekte aus OpenStreetMap zeigen den Bestand.</p>
+      {offen && (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
+          <span style={{ fontWeight: 600 }}>Plan</span>
+          {(['planung', 'aenderung'] as const).map(m => (
+            <button key={m} type="button" onClick={() => setModus(m)} aria-pressed={modus === m} style={knopf(modus === m)}
+                    title={m === 'planung' ? 'Übersichtsplan der Planung: die Planung als neuer Ist-Zustand' : 'Änderungsplan: Bestehend schwarz, Neu rot, Entfernen gelb-olive'}>
+              {m === 'planung' ? 'Planung' : 'Änderungen'}</button>
+          ))}
+        </div>
+      )}
+      {!offen ? null : !bestand ? <p className="klein">Der Plan wird aufgebaut: amtliche Vermessung, Parkfelder und OpenStreetMap werden geladen …</p>
+        : bestand.fehler ? <p className="klein" style={{ color: '#b91c1c' }}>{bestand.fehler}</p>
+        : daten && <Bestandsplan daten={daten}
+                        massstab={massstab} onMassstab={m => onMassstab?.(m)} onHover={id => onHoverSegment?.(id)}
+                        luftbildQuelle={section.datenOrt?.stadt === 'bern' ? 'bern2026' : 'swissimage'}
+                        onBericht={onBestandBericht ? luft => onBestandBericht(luft, modus) : undefined} berichtText={`${PLAN_NAME[modus]} / PDF`} onFgs={onFgs} />}
+    </details>
+  )
+}
+
+function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChange, onTauschen, onLuftbild, onMessen, onFahrbahnbreite, fbLaden, av, onBericht, onRemove, canRemove, onHover, onHoverSegment, segmentZeilen, alleAbschnitte, onSegmentHand, segmentAv, segmentLsa, segmentNummern, onSegmentMessen, segmentGrenzen, trenngrund, breitenQuelle, city, ort, laengeM, onQuerschnitt, tab = 'bewerten', onTab, kartenAktionen, bestand, onBestandLaden, massstab = 500, onMassstab, onBestandBericht, segmenteHeute, onSegmentHeute, onSegmentFahrbahn, onSegmentQuerschnittVerwerfen, onSegmentTeileMessen, onQuerschnittSegment, planStart, onUndoMerken, massstabPlan = 200, onMassstabPlan, ansicht = 'bewerten', onHaltMessen, onHaltLoeschen, onFgs }: {
+  onUndoMerken?: (label: string) => void   // Rückgängig-Schnappschuss vor einer Änderung der Planung (seit 12.11.2026, Etappe E6)
+  // Haltestellenmarkierung messen (seit 14.11.2026, Plan Ablauf Bestand/Planung K5): Liste im Reiter «Bestand» und 📏 in den Zeilen
+  // «Haltestelle A/B» der Segmenttabelle (seite, candId); ersetzt: «neu messen» einer Messung. Löschen einer Messung
+  onHaltMessen?: (opts?: { seite?: 'A' | 'B'; ersetzt?: string; candId?: number }) => void
+  onHaltLoeschen?: (id: string) => void
+  // Fussgängerstreifen im Plan angeklickt (seit 14.11.2026, Plan AV-Geometrie A5): Bearbeiter auf der Karte öffnen (fgsHand.ts)
+  onFgs?: (k: FgsKlick) => void
+  // Schritt 1 je Segment (seit 12.11.2026, Etappe E5): Querschnitt von heute je Segment (heuteJeSegment) und was die Liste
+  // damit tut: Teile setzen, Fahrbahn setzen, wieder aus den Eingaben und der AV, Element für Element am Luftbild messen
+  segmenteHeute?: SegmentHeute[]
+  onSegmentHeute?: (candId: number, teile: Teil[]) => void
+  onSegmentFahrbahn?: (candId: number, m: number) => void
+  onSegmentQuerschnittVerwerfen?: (candId: number) => void
+  onSegmentTeileMessen?: (candId: number, teil?: { ziel: 'plan' | 'heute'; nr?: number }) => void
+  // seit 14.11.2026 (Plan Ablauf Bestand/Planung K3): Querschnitt am Luftbild für ein Segment aufnehmen (Reiter «Bestand») und der
+  // Start der Konzeptliste (Musterquerschnitt, segmentplanung.musterStart)
+  onQuerschnittSegment?: (candId: number) => void
+  planStart?: () => Aufteilung
+  segmentZeilen?: SegmentZeile[]         // die OSM-Segmente des Abschnitts in Streckenrichtung mit ihren Werten (SegmentTabelle, seit 11.11.2026)
+  alleAbschnitte?: Section[]             // alle Abschnitte (Nummern und Trenngründe in der Tabelle)
+  segmentAv?: Map<number, SegmentAv>     // AV-Werte je Segment (segmentwerte.ts)
+  segmentLsa?: Map<number, { n: number; fussgaenger: number }>   // Lichtsignale je Segment (OSM)
+  segmentNummern?: Map<number, string>   // «Abschnitt.Segment» wie auf der Karte
+  onSegmentMessen?: (candId: number, way: 'rechts' | 'links', ziel: SegmentMessZiel) => void   // 📏 am Feld der Segmenttabelle
+  segmentGrenzen?: Map<number, SegmentGrenze>   // Querstrassen an den Segmentenden
+  onSegmentHand?: (id: number, hand: SegmentHand | undefined) => void   // Wert je Segment von Hand → Abschnitte neu bilden
+  trenngrund?: string                    // warum der Abschnitt nicht zum Abschnitt davor gehört (strecke.ts, trenngrundVon)
+  onHoverSegment?: (id: number | null) => void   // Segment in der Liste überfahren → auf der Karte hervorheben
   kartenAktionen?: React.ReactNode       // Abschnitt ohne Karte: Knöpfe «übernehmen»/«teilen» im Hinweis der Planung
-  tab?: 'bewerten' | 'planen'            // Reiter im Abschnitt (seit 22.10.2026): Eingaben und Noten, oder die Planung
-  onTab?: (t: 'bewerten' | 'planen') => void
+  tab?: 'bestand' | 'bewerten' | 'planen'   // Reiter im Abschnitt (seit 22.10.2026): Bestand (seit 12.11.2026), Eingaben und Noten, Planung
+  onTab?: (t: 'bestand' | 'bewerten' | 'planen') => void
+  ansicht?: Ansicht                      // Grundansicht (seit 13.11.2026): in «Bewerten» keine Reiter, keine Planungsnote, kurze Segmenttabelle
+  bestand?: BestandAnzeige               // Bestandesplan (Abwicklung, AV, Parkfelder, OSM), geladen beim Öffnen des Reiters
+  onBestandLaden?: () => void
+  massstab?: Massstab; onMassstab?: (m: Massstab) => void
+  massstabPlan?: Massstab; onMassstabPlan?: (m: Massstab) => void   // Übersichtspläne Planung/Änderungen (seit 13.11.2026, Standard 1:200)
+  onBestandBericht?: (luftbild: boolean, modus?: PlanArt) => void   // Bericht / PDF öffnen; modus (seit 13.11.2026, P4): welcher der drei Pläne, Standard 'bestand'
   onQuerschnitt?: () => void             // Querschnitt am Luftbild aufnehmen (Städte mit avKanton, Abschnitte von der Karte)
   laengeM?: number                       // Länge des Abschnitts aus den Segmenten [m] (Vorschlag Haltestellenbereich)
   onBericht?: () => void                 // Bericht der Planung öffnen
@@ -1945,9 +871,39 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
   const lbKnopf = lbHinweis.a && lbHinweis.b ? 'Auf beiden Seiten Velostreifen übernehmen'
     : lbHinweis.a ? 'Für Seite A Velostreifen übernehmen' : 'Für Seite B Velostreifen übernehmen'
   // Reiter «Planen»: die Planung anlegen, falls noch keine da ist, und die AV auf der Karte zeigen
-  const mitReitern = !!CITIES[city].aufteilung
+  // seit 13.11.2026 nur in der Grundansicht «Planen»; in «Bewerten» ist der Inhalt der Reiter «Bewerten» (tab zählt dort nicht)
+  const mitReitern = !!CITIES[city].aufteilung && ansicht === 'planen'
+  // Gemessene Haltestellenmarkierungen je Segment (an ihrer Mitte) und Seite für das Längenfeld der Segmenttabelle (seit 14.11.2026,
+  // Nutzerbefund: nach 📏 bei «Haltestelle B» blieb das Feld leer, weil die Messung nur in der Liste im Reiter «Bestand» stand).
+  // Abwicklung wie die Liste (HaltMessungListe): aus dem Bestand, sonst aus den Segmenten
+  const haltLaengen = useMemo(() => {
+    if (!section.haltestellenGemessen?.length || !segmentZeilen?.length) return undefined
+    const achsen = bestand?.ab ? null : achsenInRichtungA(section, segmentZeilen.map(z => z.c))
+    const ab = bestand?.ab ?? (achsen?.length ? abwicklung(achsen) : null)
+    if (!ab) return undefined
+    const segs = haltSegmente(segmenteHeute ?? [], ab, segmentNummern)
+    const je = new Map<number, { A?: number[]; B?: number[] }>()
+    for (const g of section.haltestellenGemessen) {
+      const l = haltMessungLage(g, ab), sg = segmentAnMitte(l.s, segs)
+      if (!sg) continue
+      const e = je.get(sg.id) ?? {}, k = l.seite === 'a' ? 'A' : 'B'
+      e[k] = [...(e[k] ?? []), l.laenge]
+      je.set(sg.id, e)
+    }
+    return je
+  }, [section, segmentZeilen, bestand?.ab, segmenteHeute, segmentNummern])
   const planenOeffnen = () => {
-    if (!section.aufteilung) { onChange({ aufteilung: startAufteilung(section, city, CITIES[city].breiten) }); if (hatMarker) av?.zeigen() }
+    // Start der Konzeptliste: der Musterquerschnitt (längstes Segment, seit 14.11.2026), ohne Segmente die Ausgangslage des Abschnitts
+    // seit 14.11.2026 (Plan Ablauf Bestand/Planung K4) im Zustand «start»: eine Kopie von heute, noch keine Planung
+    if (!section.aufteilung) { onChange({ aufteilung: { ...(planStart?.() ?? startAufteilung(section, city, CITIES[city].breiten)), herkunft: 'start' } }); if (hatMarker) av?.zeigen() }
+    onTab?.('planen')
+  }
+  // «Eigene Planung erstellen» (seit 14.11.2026, K4, Entscheid 7) schon vor einer Planung: der Musterquerschnitt als Planung von Hand,
+  // zugleich «Heute stimmt» (segmentplanung.eigenePlanungPatch)
+  const eigenePlanungOeffnen = () => {
+    onUndoMerken?.('Eigene Planung rückgängig')
+    onChange(eigenePlanungPatch(section, segmenteHeute ?? [], city, CITIES[city].breiten))
+    if (hatMarker) av?.zeigen()
     onTab?.('planen')
   }
   const planNote = section.aufteilung ? bewerteAufteilung(section, section.aufteilung, city, CITIES[city].breiten).note : null
@@ -2004,7 +960,7 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
         ) : <strong style={{ fontSize: 15 }}>Abschnitt {index + 1}</strong>}
         {/* Note bzw. Status immer in der Kopfzeile (seit 22.10.2026, vorher nur eingeklappt); dazu die Note der Planung */}
         <NoteChip note={ergebnis.note} />
-        {section.aufteilung && planNote != null && (
+        {mitReitern && section.aufteilung && planNote != null && (
           <span title="Note mit der Planung" style={{ fontSize: 12, color: 'var(--text-muted)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
             Planung <NoteChip note={planNote} />
           </span>
@@ -2019,6 +975,15 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
           </span>
         )}
         <span style={{ flex: 1 }} />
+        {/* Kopfzeile: «Bestand» (seit 12.11.2026) öffnet den Abschnitt mit dem Reiter Bestand, auch wenn er eingeklappt ist */}
+        {mitReitern && hatMarker && !(tab === 'bestand' && !zu) && (
+          <button type="button" onClick={() => { if (zu) onKlappen?.(); onTab?.('bestand'); onBestandLaden?.() }}
+                  title="Bestandesaufnahme: Werte je Segment und der Abschnitt von oben, massstäblich und vermasst (Reiter «Bestand»)"
+                  style={{ border: '1px solid var(--accent)', background: '#fff', color: 'var(--accent)',
+                           borderRadius: 8, padding: '4px 10px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+            Bestand
+          </button>
+        )}
         {mitReitern && !(tab === 'planen' && !zu) && (
           <button type="button"
                   onClick={() => { if (zu) onKlappen?.(); planenOeffnen() }}
@@ -2039,6 +1004,24 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
         )}
       </div>
 
+      {/* Segmenttabelle (seit 11.11.2026, SegmentTabelle.tsx): Aus welchen OSM-Segmenten der Abschnitt besteht, war nach dem
+          Zusammenfassen nicht mehr zu sehen. Hier je Segment Form A/B, Tempo, DTV und Routentyp, änderbar; eine Änderung bildet
+          die Abschnitte sofort neu (neubildung.ts), die Eingaben bleiben. Überfahren hebt das Segment auf der Karte hervor. */}
+      {/* Grundansicht «Bewerten» (seit 13.11.2026): als Klappe «Segmente (n)», zu, nur mit den Zeilen der Bewertung; auch bei
+          einem Segment, weil der Reiter «Bestand» dort fehlt. In «Planen» wie bisher alle Zeilen. */}
+      {!zu && segmentZeilen && segmentZeilen.length > 0 && alleAbschnitte && onSegmentHand && (!mitReitern || segmentZeilen.length > 1 || trenngrund) && (
+        <div style={{ marginTop: -6, marginBottom: 10 }}>
+          <SegmentTabelle zeilen={segmentZeilen} abschnitte={alleAbschnitte} city={city} onHand={onSegmentHand} onHover={id => onHoverSegment?.(id)} av={segmentAv}
+                          lsa={segmentLsa} nummern={segmentNummern} onMessen={onSegmentMessen} grenzen={segmentGrenzen}
+                          onHaltMessen={onHaltMessen ? (candId, seite) => onHaltMessen({ candId, seite }) : undefined} haltGemessen={haltLaengen}
+                          umfang={mitReitern ? 'alle' : 'bewertung'}
+                          titel={!mitReitern ? `Segmente (${segmentZeilen.length})` : segmentZeilen.length === 1 ? '1 OSM-Segment' : `${segmentZeilen.length} OSM-Segmente in Streckenrichtung`}
+                          hinweis={trenngrund ? `Eigener Abschnitt, weil sich gegenüber dem Abschnitt davor etwas ändert: ${trenngrund}. Werte je Segment hier korrigieren; die Abschnitte werden sofort neu gebildet, die Eingaben bleiben.`
+                            : 'Werte je Segment hier korrigieren; die Abschnitte werden sofort neu gebildet, die Eingaben bleiben.'}
+                          aufgeklappt={false} />
+        </div>
+      )}
+
       {!zu && (<>
       {section.datenOrt && section.datenOrt.stadt !== city && <p className="klein">{standardText(city, section.datenOrt)}</p>}
       {/* Reiter (seit 22.10.2026): «Bewerten» mit Eingaben und Noten, «Planen» mit der Aufteilung; vorher stand die
@@ -2046,12 +1029,50 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
           Ohne Note am Reiter (seit 22.10.2026 abends): sie steht schon in der Kopfzeile, zusammen mit der der Planung. */}
       {mitReitern && (
         <div className="vrc-reiter" role="tablist" aria-label={`Abschnitt ${index + 1}`}>
+          {hatMarker && <button type="button" role="tab" aria-selected={tab === 'bestand'} onClick={() => { onTab?.('bestand'); onBestandLaden?.() }}
+                  title="Bestandesaufnahme: Werte je Segment und der Abschnitt von oben, massstäblich und vermasst">
+            Bestand
+          </button>}
           <button type="button" role="tab" aria-selected={tab === 'bewerten'} onClick={() => onTab?.('bewerten')}>
             Bewerten
           </button>
           <button type="button" role="tab" aria-selected={tab === 'planen'} onClick={planenOeffnen}>
             Planen
           </button>
+        </div>
+      )}
+      {/* Reiter «Bestand» (seit 12.11.2026): Segmenttabelle und Bestandesplan (Bestandsplan.tsx) */}
+      {mitReitern && tab === 'bestand' && (
+        <div>
+          {segmentZeilen && segmentZeilen.length > 0 && alleAbschnitte && onSegmentHand && (
+            <SegmentTabelle zeilen={segmentZeilen} abschnitte={alleAbschnitte} city={city} onHand={onSegmentHand} onHover={id => onHoverSegment?.(id)} av={segmentAv}
+                            lsa={segmentLsa} nummern={segmentNummern} onMessen={onSegmentMessen} grenzen={segmentGrenzen} titel={`${segmentZeilen.length} ${segmentZeilen.length === 1 ? 'OSM-Segment' : 'OSM-Segmente in Streckenrichtung'}`}
+                            onHaltMessen={onHaltMessen ? (candId, seite) => onHaltMessen({ candId, seite }) : undefined} haltGemessen={haltLaengen}
+                            hinweis={trenngrund ? `Eigener Abschnitt, weil sich gegenüber dem Abschnitt davor etwas ändert: ${trenngrund}. Werte je Segment hier korrigieren; die Abschnitte werden sofort neu gebildet.` : 'Werte je Segment hier korrigieren; die Abschnitte werden sofort neu gebildet.'} />
+          )}
+          {/* Querschnitt von heute je Segment (seit 14.11.2026, Plan Ablauf Bestand/Planung K3, Entscheide 3 und 19): die Elementliste mit
+              📏 je Element unter der Segmenttabelle, mit Segmentleiste und Skizzen; «Querschnitt am Luftbild aufnehmen» je Segment */}
+          {segmenteHeute && segmenteHeute.length > 0 && onSegmentHeute && onSegmentFahrbahn && onSegmentQuerschnittVerwerfen && (
+            <BestandQuerschnitt section={section} segmente={segmenteHeute} nummern={segmentNummern} city={city} rA={rA} rB={rB}
+                                onTeile={onSegmentHeute} onFahrbahn={onSegmentFahrbahn} onVerwerfen={onSegmentQuerschnittVerwerfen}
+                                onMessen={onSegmentTeileMessen ? (candId, nr) => onSegmentTeileMessen(candId, { ziel: 'heute', nr }) : undefined}
+                                onQuerschnitt={onQuerschnittSegment} onHoverSegment={onHoverSegment} markierungLaden={av?.markierungLaden} />
+          )}
+          {/* Haltestellenmarkierungen gemessen (seit 14.11.2026, Plan Ablauf Bestand/Planung K5): Liste mit «neu messen» und «löschen»;
+              Abwicklung aus dem Bestand, sonst aus den Segmenten (dieselbe Achse), Typ und «ohne» je Segment wie im Plan */}
+          {onHaltLoeschen && segmentZeilen && segmentZeilen.length > 0 && (() => {
+            const achsen = bestand?.ab ? null : achsenInRichtungA(section, segmentZeilen.map(z => z.c))
+            const ab = bestand?.ab ?? (achsen?.length ? abwicklung(achsen) : null)
+            return <HaltMessungListe section={section} ab={ab} segmente={ab ? haltSegmente(segmenteHeute ?? [], ab, segmentNummern) : []}
+                                     haltestellen={bestand?.osm?.haltestellen ?? null} onLoeschen={onHaltLoeschen}
+                                     onMessen={onHaltMessen ? opts => onHaltMessen(opts) : undefined} />
+          })()}
+          <h3 style={{ fontSize: 15, margin: '14px 0 6px' }}>Bestandesplan</h3>
+          {!bestand ? <p className="klein">Der Plan wird aufgebaut: amtliche Vermessung, Parkfelder und OpenStreetMap werden geladen …</p>
+            : bestand.fehler ? <p className="klein" style={{ color: '#b91c1c' }}>{bestand.fehler}</p>
+            : <Bestandsplan daten={planDatenVon(section, bestand, segmentZeilen ?? [], segmentAv, segmentNummern, city)}
+                            massstab={massstab} onMassstab={m => onMassstab?.(m)} onHover={id => onHoverSegment?.(id)}
+                            luftbildQuelle={section.datenOrt?.stadt === 'bern' ? 'bern2026' : 'swissimage'} onBericht={onBestandBericht} onFgs={onFgs} />}
         </div>
       )}
       {(!mitReitern || tab === 'bewerten') && (<>
@@ -2149,12 +1170,14 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
             {section.mittelinsel.anzahl > 1 ? ` (die längste von ${section.mittelinsel.anzahl})` : ''}; Fahrbahn an der Insel
             {' '}{numDE(section.mittelinsel.fahrbahn, 1)} m von Bord zu Bord samt Insel. Nur Hinweis, nicht in der Note.
             {!inselImQuerschnitt(section) && ' Nicht in der Ausgangslage der Planung: die Fahrbahn an der Insel ist viel breiter als im Abschnitt (vermutlich eine Verzweigung).'}
+            {/* seit 14.11.2026 (Plan Ablauf Bestand/Planung K1): eine Insel bis SCHUTZINSEL_MAX_M ist eine Engstelle je Segment */}
+            {istSchutzinsel(section.mittelinsel) && inselImQuerschnitt(section) && ' Schutzinsel: nicht in der Ausgangslage, in der Planung als Engstelle je Segment ausgewiesen.'}
           </div>
         )}
         {onFahrbahnbreite && (
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
             <button type="button" onClick={() => onFahrbahnbreite()} disabled={fbLaden}
-                    title="Aus der amtlichen Vermessung: Median der Querschnitte alle 5 m entlang des Abschnitts"
+                    title="Aus der amtlichen Vermessung: Median der Querschnitte alle 1 m senkrecht zum AV-Bord (ohne Einmündungen); ohne Bord quer zur OSM-Achse alle 5 m (aus OSM geschätzt)"
                     style={{ ...kleinKnopfStyle, padding: '8px 10px', cursor: fbLaden ? 'default' : 'pointer' }}>
               {fbLaden ? 'Ermittle …' : 'aus AV ermitteln'}
             </button>
@@ -2472,54 +1495,50 @@ function SectionCard({ index, section, ergebnis, isWorst, zu, onKlappen, onChang
                   style={{ border: 'none', background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '8px 14px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
             {hatMarker ? 'Aufteilung planen' : 'Von Hand planen'}
           </button>
+          {/* seit 14.11.2026 (K4): immer verfügbar, auch ohne Vorschlag und vor einer Planung */}
+          {hatMarker && (
+            <button type="button" className="vrc-eigene-planung" onClick={eigenePlanungOeffnen}
+                    title="Die Planung beginnt mit dem Querschnitt von heute (Muster: längstes Segment) und gilt als Planung von Hand; bestätigt zugleich den Querschnitt von heute"
+                    style={{ border: '1px solid var(--accent)', background: '#fff', color: 'var(--accent)', borderRadius: 8, padding: '8px 14px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
+              Eigene Planung erstellen
+            </button>
+          )}
         </div>
+      )}
+      {mitReitern && tab === 'planen' && hatMarker && section.aufteilung && (
+        <PlanungsPlan section={section} bestand={bestand} onBestandLaden={onBestandLaden} segmentZeilen={segmentZeilen} segmentAv={segmentAv}
+                      segmentNummern={segmentNummern} city={city} massstab={massstabPlan} onMassstab={onMassstabPlan} onHoverSegment={onHoverSegment} onBestandBericht={onBestandBericht} onFgs={onFgs} />
       )}
       {mitReitern && tab === 'planen' && (
         <AufteilungPlanen section={section} heute={ergebnis} city={city} rA={rA} rB={rB}
-                          onChange={aufteilung => { onChange({ aufteilung }); if (!aufteilung) { av?.ausblenden(); onTab?.('bewerten') } }} av={av}
+                          onChange={aufteilung => {
+                            // «Planung verwerfen» löscht seit E6 (12.11.2026) auch die Wahl je Segment
+                            onChange({ aufteilung, ...(aufteilung ? {} : { segmentPlanung: undefined }) })
+                            if (!aufteilung) { av?.ausblenden(); onTab?.('bewerten') }
+                          }} av={av}
+                          onPlanungPatch={(patch, undo) => { if (undo) onUndoMerken?.(undo); onChange(patch) }}
                           onFahrbahnbreite={onFahrbahnbreite && (() => onFahrbahnbreite('plan'))} fbLaden={fbLaden}
                           onBericht={onBericht} onQuerschnitt={onQuerschnitt} ort={ort}
-                          onTeileMessen={onMessen && section.candIds?.length ? teil => onMessen('A', true, teil) : undefined}
+                          onTeileMessen={onMessen && section.candIds?.length
+                            ? (teil, candId) => (candId != null && onSegmentTeileMessen ? onSegmentTeileMessen(candId, teil) : onMessen('A', true, teil)) : undefined}
                           kartenAktionen={hatMarker ? undefined : kartenAktionen}
-                          onHeute={teile => {
-                            // Elemente von heute von Hand (seit 25.10.2026): die gemessene Fahrbahnbreite bleibt; der Unterschied steht
-                            // über der Liste. Eine unveränderte Planung folgt der neuen Ausgangslage.
-                            const sum = (ts: Teil[]) => Math.round(ts.reduce((x, t) => x + (Number.isFinite(t.breite) ? t.breite : 0), 0) * 100) / 100
-                            const fb = Number.isFinite(section.fahrbahnbreite) ? section.fahrbahnbreite : sum(teile.filter(istFahrbahnTeil))
-                            const q = { teile: teile.map(t => ({ ...t, angenommen: undefined })), fahrbahn: fb, seitenraum: sum(teile.filter(t => !istFahrbahnTeil(t))) }
-                            const alt = startAufteilung(section, city, CITIES[city].breiten)
-                            const planWieHeute = !section.aufteilung || JSON.stringify(section.aufteilung.teile) === JSON.stringify(alt.teile)
-                            const neu: Section = { ...section, querschnittHeute: q, gesamtbreite: undefined }
-                            onChange({ querschnittHeute: q, gesamtbreite: undefined,
-                              ...(planWieHeute ? { aufteilung: { ...(section.aufteilung ?? {}), ...startAufteilung(neu, city, CITIES[city].breiten),
-                                ...(section.aufteilung?.fussnetz ? { fussnetz: section.aufteilung.fussnetz, fussnetzQuelle: section.aufteilung.fussnetzQuelle } : {}) } } : {}) })
-                          }}
+                          segmente={hatMarker && segmenteHeute?.length ? segmenteHeute : undefined} segmentNummern={segmentNummern}
+                          onHoverSegment={onHoverSegment}
+                          onImBestand={hatMarker ? () => { onTab?.('bestand'); onBestandLaden?.() } : undefined}
+                          onGesamtbreiteVerwerfen={section.gesamtbreite != null ? () => onChange({ gesamtbreite: undefined }) : undefined}
                           onHeuteBestaetigt={() => {
-                            // Schritt 1 erledigt: die Planung beginnt mit dem Querschnitt von heute, wenn sie noch unverändert ist
-                            // (gleich wie heute, mit oder ohne die Breiten aus dem Luftbild)
-                            const heute = startAufteilung(section, city, CITIES[city].breiten)
-                            const ohneMk = startAufteilung({ ...section, markierung: undefined }, city, CITIES[city].breiten)
-                            const unberuehrt = !section.aufteilung || [heute, ohneMk].some(x => JSON.stringify(x.teile) === JSON.stringify(section.aufteilung!.teile))
-                            onChange({ heuteBestaetigt: true, ...(unberuehrt && section.aufteilung ? { aufteilung: { ...section.aufteilung, teile: heute.teile.map(t => ({ ...t })) } } : {}) })
-                          }}
-                          onFahrbahnAusHeute={m => {
-                            // Fahrbahnbreite = Summe der Elemente von heute (Herkunft von Hand); Ausgangslage und Planung rechnen damit
-                            const q = section.querschnittHeute ? { ...section.querschnittHeute, fahrbahn: m } : undefined
-                            onChange({ fahrbahnbreite: m, ...(q ? { querschnittHeute: q } : {}),
-                              ...(section.aufteilung ? { aufteilung: { ...section.aufteilung, fahrbahn: m } } : {}) })
-                          }}
-                          onAlsHeute={section.aufteilung ? () => {
-                            // wie «Querschnitt am Luftbild · als heute» (qsUebernehmen): Fahrbahn = Summe der Fahrbahnelemente, Rest ausserhalb
-                            const teile = section.aufteilung!.teile.map(t => ({ ...t, angenommen: undefined }))
-                            const sum = (ts: Teil[]) => Math.round(ts.reduce((x, t) => x + (Number.isFinite(t.breite) ? t.breite : 0), 0) * 100) / 100
-                            const fahrbahn = sum(teile.filter(istFahrbahnTeil)), seitenraum = sum(teile.filter(t => !istFahrbahnTeil(t)))
-                            onChange({ querschnittHeute: { teile, fahrbahn, seitenraum }, gesamtbreite: undefined,
-                              ...(fahrbahn > 0 ? { fahrbahnbreite: fahrbahn } : {}),
-                              aufteilung: { ...section.aufteilung!, teile: teile.map(t => ({ ...t })), fahrbahn: fahrbahn > 0 ? fahrbahn : section.aufteilung!.fahrbahn, seitenraum } })
-                          } : undefined}
-                          onQuerschnittVerwerfen={() => onChange({ querschnittHeute: undefined, gesamtbreite: undefined,
-                            ...(section.aufteilung && JSON.stringify(section.aufteilung) === JSON.stringify(startAufteilung(section, city, CITIES[city].breiten))
-                              ? { aufteilung: startAufteilung({ ...section, querschnittHeute: undefined, gesamtbreite: undefined }, city, CITIES[city].breiten) } : {}) })} />
+                            // Schritt 1 erledigt (seit 25.10.2026). Seit 14.11.2026 (Plan Ablauf Bestand/Planung K3, K3b): mit dem Stand des
+                            // Bestands je Segment (heuteStand), damit «Planen» eine spätere Änderung nennt. Beim ersten Bestätigen beginnt die
+                            // Planung mit dem Musterquerschnitt (längstes Segment), solange kein Vorschlag übernommen ist (in Schritt 1 lässt sich
+                            // die Planung nicht bearbeiten); eine erneute Bestätigung lässt die Planung stehen (Entscheid 14)
+                            // Seit 14.11.2026 (Plan Ablauf Bestand/Planung K4, Entscheid 16): ersetzt wird nur eine Planung im Zustand «start»
+                            // (Kopie von heute), bei jeder Bestätigung, auch nach einer Änderung des Bestands; ein übernommener Vorschlag und eine
+                            // eigene Planung bleiben (bis dahin: beim ersten Bestätigen jede Planung ohne Vorschlag)
+                            const start = planStart?.() ?? startAufteilung(section, city, CITIES[city].breiten)
+                            const neu = planungNachBestand(section.aufteilung, start, () => start)
+                            onChange({ heuteBestaetigt: true, ...(segmenteHeute?.length ? { heuteStand: heuteStandVon(segmenteHeute) } : {}),
+                              ...(neu !== section.aufteilung ? { aufteilung: neu } : {}) })
+                          }} />
       )}
       </>)}
     </div>
@@ -2599,18 +1618,33 @@ function SoFunktionierts() {
       <summary>So funktioniert's</summary>
       <ol>
         <li><b>Stadt wählen:</b> oben auf der Karte. Sie bestimmt die Vorgaben der Bewertung.</li>
+        {/* seit 13.11.2026: zwei Grundansichten */}
+        <li><b>Bewerten oder Planen:</b> Der Schalter oben wählt die Ansicht. «Bewerten» zeigt nur, was die Note braucht. «Planen» zeigt
+          je Abschnitt die Reiter Bestand, Bewerten und Planen. Umschalten verliert nichts; ein Fall mit Planung öffnet sich in «Planen».</li>
         <li><b>Strecke aufbauen:</b> auf die Karte klicken, oben eine Strasse suchen oder «Segmente im Kartenausschnitt laden». Linien per
           Klick an- und abwählen; «Segment teilen» schneidet ein langes Segment.</li>
         <li><b>Übernehmen:</b> Benachbarte gleiche Segmente werden zu Abschnitten.</li>
-        <li><b>Abschnitte prüfen:</b> Kopfzeile oder Nummer auf der Karte öffnet einen Abschnitt. Die Herkunft der Angaben steht am Chip. Was
-          nicht stimmt, lässt sich von Hand ändern; die Bewertung rechnet sofort neu.</li>
-        <li><b>Breite messen:</b> «📏 Am Luftbild messen» je Seite, auf die Markierung klicken und den Wert übernehmen.</li>
-        <li><b>Aufteilung planen:</b> Mit «Planen» den Querschnitt neu aufteilen. Die App prüft jedes Element gegen die Vorgaben und zeigt die
-          Note neben der von heute; der Kasten «Vorschlag» nennt eine passende Massnahme.</li>
+        {/* seit 13.11.2026: Ablauf in drei Schritten (Plan «Ablauf Bestand → Planung», X7) */}
+        <li><b>Schritt 1, Bewerten</b> (Ansicht «Bewerten»): Kopfzeile oder Nummer auf der Karte öffnet einen Abschnitt. Tempo,
+          Verkehrsmenge, Routentyp und je Seite Führungsform, Breite, Parkierung und Haltestelle prüfen. Die Herkunft steht am Chip; was
+          nicht stimmt, lässt sich von Hand ändern, auch je Segment in der Klappe «Segmente». «📏 Am Luftbild messen» misst eine Breite.
+          Die Note rechnet sofort neu.</li>
+        <li><b>Schritt 2, Bestand</b> (Ansicht «Planen», Reiter «Bestand»): Der Querschnitt von heute lässt sich je Segment Element für
+          Element prüfen und mit 📏 an der amtlichen Vermessung und am Luftbild messen, ebenso Anfang und Ende einer
+          Haltestellenmarkierung. Diese Werte gelten überall: im Bestandesplan, im Bericht, in der Note und als Grundlage von Vorschlag
+          und Planung.</li>
+        <li><b>Schritt 3, Planen</b> (Reiter «Planen»): den Vorschlag übernehmen oder «Eigene Planung erstellen». Die App prüft jedes
+          Element gegen die Vorgaben und zeigt die Note neben der von heute. Bei mehreren Segmenten gilt die Planung als Konzept für den
+          ganzen Abschnitt; jedes Segment bekommt es, wo es Platz hat, sonst eine Abweichung, die sich tauschen oder von Hand anpassen
+          lässt. Eine kurze Engstelle wie eine Schutzinsel verhindert das Konzept nicht; sie steht als Hinweis und im Plan. Die Planung
+          erscheint mit denselben Breiten im Kasten, in den Plänen und im Bericht.</li>
+        {/* seit 13.11.2026, Plan «Drei Pläne», P6 */}
+        <li><b>Pläne:</b> Bestandesplan im Reiter «Bestand», Übersichtsplan der Planung und Änderungsplan im Reiter «Planen», alle als
+          Rollenblatt druckbar.</li>
         <li><b>Ergebnis lesen:</b> Vorne steht der Erfüllungsgrad, dahinter die Note von 1 bis 6. Es zählt die schlechtere Seite, für die Strecke
           der schlechteste Abschnitt. «Wie die Beurteilung entsteht» zeigt jeden Abzug.</li>
         <li><b>Sichern:</b> Eingaben merkt sich der Browser, bis du «Karte leeren» wählst. «Fall speichern» sichert sie als Datei, «Bericht / PDF»
-          druckt den Bericht.</li>
+          (Ansicht «Planen») druckt den Bericht einer Planung.</li>
       </ol>
       <p className="klein">Weitere Erklärungen stehen bei den Zeichen «i», in den Tooltips und unter «Grundlagen und Quellen».</p>
       <p><b>Grenzen</b></p>
@@ -2757,6 +1791,11 @@ interface QsAufnahme {
   ziel: 'heute' | 'plan' | 'beides'               // wohin «Übernehmen» schreibt (Schalter in der Leiste, seit 22.10.2026)
   mkLaden?: boolean                               // Markierungen im Luftbild werden gesucht (seit 25.10.2026)
   mkText?: string                                 // Ergebnis der Suche (Hinweis in der Leiste)
+  // Querschnitt je Segment (seit 12.11.2026, Etappe E5): das Segment ergibt sich aus der Station des ersten Klicks
+  // (segmentVon) oder ist gewählt (Reiter «Bestand», Auswahl in der Leiste); «als heute» schreibt in dessen SegmentHand.querschnitt.
+  // Seit 14.11.2026 (Entscheid 6) nur noch je Segment; «für den ganzen Abschnitt» (Section.querschnittHeute) entfällt
+  segmentVon?: (p: P) => number | null
+  candId?: number
 }
 interface Messung {
   secId: number
@@ -2772,12 +1811,22 @@ interface Messung {
   // Teil für Teil in die Planung messen: jede Messung wird ein neues Teil (teilArt) oder die
   // Breite eines bestehenden (teilNr); das Werkzeug bleibt offen bis «Fertig»
   plan?: boolean
-  ziel?: 'plan' | 'heute'                         // in die Planung oder in den Querschnitt von heute (Section.querschnittHeute)
+  ziel?: 'plan' | 'heute'                         // in die Planung oder in den Querschnitt von heute eines Segments (seit 14.11.2026 nur mit segment)
   teilArt?: TeilArt
   teilNr?: number
   an?: number                                     // Einfügestelle des neuen Elements (Index in der Liste); fehlt = ganz rechts (Rand A)
   wie?: 'neu' | 'teil' | 'fahrbahn'               // was mit der Messung geschieht: neues Element, Breite eines Elements ersetzen oder Fahrbahnbreite
+  // Messung in ein Feld der Segmenttabelle (seit 12.11.2026): Breite der Führungsform je Way-Seite oder die Insel von Hand;
+  // 'querschnitt' (seit 12.11.2026, Etappe E5): Element für Element in den Querschnitt von heute DIESES Segments
+  // (SegmentHand.querschnitt), mit plan/ziel 'heute'/teilNr wie beim Abschnitt; 'plan' (seit Etappe E8): in die Planung dieses
+  // Segments von Hand (Section.segmentPlanung[candId].aufteilung), mit plan/ziel 'plan'
+  segment?: { candId: number; way: 'rechts' | 'links'; ziel: 'breite' | 'inselBreite' | 'inselLaenge' | 'trottoir' | 'querschnitt' | 'plan'; nr?: string }
+  // Haltestellenmarkierung (seit 14.11.2026, Plan Ablauf Bestand/Planung K5): Anfang und Ende als zwei Punkte (modus 'hand'), je an der
+  // AV-Bordkante gefangen, sonst am Klickpunkt (kante je Punkt, für den Vermerk «ohne AV-Kante»); seite: in der Segmenttabelle gewählte
+  // Seite (Hinweis, wenn die Punkte auf der anderen liegen); ersetzt: Kennung der Messung, die «neu messen» ersetzt; ohneAv: Stadt ohne AV
+  halt?: { kante: boolean[]; seite?: 'A' | 'B'; ersetzt?: string; ohneAv?: boolean }
 }
+export type SegmentMessZiel = NonNullable<Messung['segment']>['ziel']
 
 export default function App() {
   const [sections, setSections] = useState<Section[]>([defaultSection()])
@@ -2845,6 +1894,7 @@ export default function App() {
     return ov && ov[feld] != null && cityCfg.breitenQuelle ? cityCfg.breitenQuelle : 'Masterplan Bern'
   }
   const [hoverSec, setHoverSec] = useState<number | null>(null)   // gehoverter Abschnitt (für Karten-Highlight)
+  const [hoverCand, setHoverCand] = useState<number | null>(null) // gehovertes Segment in der Segmentliste eines Abschnitts
   // Einstiegsseite ↔ Rechner; Deep-Link über #rechner.
   const [view, setView] = useState<'home' | 'rechner'>(() =>
     typeof location !== 'undefined' && location.hash === '#rechner' ? 'rechner' : 'home')
@@ -2962,7 +2012,7 @@ export default function App() {
     : inStrecke.size > 0 && selCount > 0 ? `Geänderte Auswahl übernehmen (${segmente(selCount)})`
     : selCount ? `${segmente(selCount)} in Strecke übernehmen` : 'In Strecke übernehmen'
   const uebernehmenTitel = auswahlUebernommen ? 'Die gewählten Segmente sind übernommen. Segmente an- oder abwählen, um die Strecke zu ändern.'
-    : inStrecke.size > 0 && selCount > 0 ? 'Baut die Abschnitte aus der geänderten Auswahl neu auf (Eingaben in den Abschnitten gehen verloren; «Rückgängig» stellt sie wieder her).'
+    : inStrecke.size > 0 && selCount > 0 ? 'Bildet die Abschnitte aus der geänderten Auswahl neu; die Eingaben der Abschnitte bleiben, ein dazugewähltes Segment bekommt die des Abschnitts, in dem es aufgeht. Verlorene Eingaben (abgewählte Segmente) meldet die App; «Rückgängig» stellt sie wieder her.'
     : undefined
 
   // Aktueller Kandidaten-Stand für die async-Ketten (der State im Closure ist dort veraltet).
@@ -3062,7 +2112,7 @@ export default function App() {
     const byId = new Map(neu.map(n => [n.id, n]))
     return prev.map(p => {
       const n = byId.get(p.id)
-      const basis: Cand = n ? { ...n, selected: p.selected } : { ...p }
+      const basis: Cand = n ? { ...n, selected: p.selected, ...(p.hand ? { hand: p.hand } : {}) } : { ...p }
       if (obsAktiv) { const o = obs.get(p.id); if (o) basis.obs = o; else delete basis.obs }
       return basis
     })
@@ -3086,12 +2136,20 @@ export default function App() {
     const blob=new Blob([fallText({standard:city,gebiet,strasse:street,sections,cands,quellen:datenStaende()})],{type:'application/json'})
     const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`veloroutencheck_${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
   }
+  // Ansicht für einen geladenen Fall (seit 13.11.2026): mit Planung «Planen», und die Abschnitte mit Planung gleich auf dem
+  // Reiter «Planen» (abschnitteAktualisieren behält die Kennungen); sonst die gemerkte Ansicht. Nur gesetzt, nicht gemerkt.
+  const ansichtVomFall = (f: Fall) => {
+    const a = ansichtAbleiten(f.sections, ansichtLesen())
+    setAnsicht(a)
+    setPlanTab(a === 'planen' ? new Set(f.sections.filter(s => s.aufteilung).map(s => s.id)) : new Set())
+  }
   const quellenAktualisieren = async (fall?: Fall, vorsatz = '') => {
     const geometrien=fall?.cands??cands,standard=fall?.standard??city
-    const gen=quellenNeu();avCacheRef.current.clear();parkCacheRef.current.clear();nachgeladenRef.current.clear();avAusschnittLeeren()
+    const gen=quellenNeu();avCacheRef.current.clear();parkCacheRef.current.clear();nachgeladenRef.current.clear();avAusschnittLeeren();setSegmentAv(new Map());bestandOsmRef.current.clear()
     setOsmBusy(true);setMsg('Aktualisiere die verwendeten Quellen. Eigene und bestätigte Angaben bleiben erhalten.')
     setPlanAv(null);setEbenen({});setKartenHinweise([]);setStops([])
-    if(fall){setCity(fall.standard);if(!ortBehalten.current)setGebiet(fall.gebiet);setStreet(fall.strasse)}
+    if(fall){setCity(fall.standard);if(!ortBehalten.current)setGebiet(fall.gebiet);setStreet(fall.strasse)
+      teilIdsReservieren(fall.cands.map(c=>c.id))}   // geladene Teile behalten ihre negativen Kennungen (seit 12.11.2026)
     try {
       const roh=await aktualisiereKandidaten(geometrien)
       const r=await enrichAll(roh)
@@ -3117,6 +2175,7 @@ export default function App() {
     try { f = fallLesen(text) } catch { fallVergessen(); ohneFall(); return }
     // Link aus einem anderen Rechner, nur geladene Segmente ohne Eingaben: nichts, was es zurückzuholen gäbe; die Karte bleibt leer
     if (UEBERGABE?.ort && !hatEingaben(f.sections)) { ohneFall(); return }
+    ansichtVomFall(f)
     void quellenAktualisieren(f, 'Letzte Eingaben aus diesem Browser wiederhergestellt. ').finally(() => { merkenBereit.current = true; ortBehalten.current = false })
   }, [view])   // eslint-disable-line react-hooks/exhaustive-deps
   const merkenJetzt = useRef(() => {})
@@ -3141,7 +2200,7 @@ export default function App() {
   }, [])
   const fallLaden = async (file?:File) => {if(!file)return;try{
     if(hatEingaben(sections)&&sections!==gesichertRef.current&&!window.confirm('Den offenen Fall ersetzen? Eingaben, die du nicht als Datei gespeichert hast, gehen verloren.'))return
-    const f=fallLesen(await file.text());await quellenAktualisieren(f)}catch(e){setMsg('Fall nicht geladen: '+String(e),'error')}finally{if(fallInput.current)fallInput.current.value=''}}
+    const f=fallLesen(await file.text());ansichtVomFall(f);await quellenAktualisieren(f)}catch(e){setMsg('Fall nicht geladen: '+String(e),'error')}finally{if(fallInput.current)fallInput.current.value=''}}
 
   // Weg 1: Strasse laden → Kandidaten auf die Karte (alle zunächst gewählt).
   // Anschliessend mit den amtlichen/öffentlichen Daten der gewählten Stadt anreichern
@@ -3151,7 +2210,7 @@ export default function App() {
     const name = (nameArg ?? street).trim()
     if (!name) return
     const gen = quellenNeu()
-    avCacheRef.current.clear();parkCacheRef.current.clear();nachgeladenRef.current.clear();avAusschnittLeeren()
+    avCacheRef.current.clear();parkCacheRef.current.clear();nachgeladenRef.current.clear();avAusschnittLeeren();setSegmentAv(new Map());bestandOsmRef.current.clear()
     setOsmBusy(true); setMsg('Lade Segmente aus OpenStreetMap …')
     try {
       const c = await loadStreetCandidates(name.includes(' · ') ? name.split(' · ')[0] : name, name.includes(' · ') ? name.split(' · ').slice(1).join(' · ') : datenCfg.osmArea)
@@ -3308,13 +2367,57 @@ export default function App() {
   const avObjekte = (flaechen: AvFlaeche[], kanton: string | undefined): EbenenObjekt[] => flaechen.filter(f => f.ringe[0]?.length).map(f => ({
     id: `av:${f.art}:${f.ringe[0][0][0].toFixed(1)},${f.ringe[0][0][1].toFixed(1)}`, klasse: avKlasse(f.art), deckkraft: avKartenStil(f.art).deckkraft,
     ringe: f.ringe.map(r => r.map(p => zuWgs(p[0], p[1]))), text: kanton === 'Luzern' ? `${f.art.replace('_', ', ')} (Stadt Luzern, Ersatz der AV)` : `${f.art.replace('_', ', ')} (Amtliche Vermessung)` }))
+  // AV-Werte je Segment (segmentwerte.ts, Segmenttabelle): aus den Flächen des Abschnitts, sobald sie geladen sind;
+  // je Kandidat einmal (Schlüssel = Kandidaten-Kennung), bei «Quellen aktualisieren» und «Karte leeren» geleert
+  const [segmentAv, setSegmentAv] = useState<Map<number, SegmentAv>>(new Map())
+  const segmentAvNachfuehren = (s: Section, flaechen: AvFlaeche[]) => {
+    const ids = s.candIds ?? []
+    if (!ids.length || ids.every(id => segmentAv.has(id))) return
+    const achsen = avAchsen(s, true)
+    if (achsen.length !== ids.length) return
+    const werte = segmentWerteAlle(achsen, flaechen, bordkanten(flaechen))
+    const neu = ids.map((id, i) => [id, werte[i]] as [number, SegmentAv])
+    setSegmentAv(prev => { const m = new Map(prev); for (const [id, w] of neu) if (!m.has(id)) m.set(id, w); return m })
+  }
+  // Mittelinsel des Abschnitts (seit 12.11.2026): aus den Inseln je Segment (segmentwerte.ts, zusammenhängende Achse), mit den
+  // Handwerten je Segment (SegmentHand.insel: gestrichen oder gesetzt). Ersetzt mittelinsel(achsen) über alle Segmente.
+  const inselAbschnitt = (s: Section, flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen)): Mittelinsel | null => {
+    const ids = s.candIds ?? [], achsen = avAchsen(s, true)
+    if (!ids.length || achsen.length !== ids.length) return null
+    const candById = new Map(candsRef.current.map(c => [c.id, c]))
+    const werte = segmentWerteAlle(achsen, flaechen, kanten)
+    return inselDesAbschnitts(ids.map((id, i) => inselMitHand(werte[i].insel, candById.get(id)?.hand?.insel, s.fahrbahnbreite)))
+  }
+  // Lichtsignale je Segment (OSM, ladeLichtsignale): Zahl der Anlagenpunkte bis 15 m neben dem Segment, davon Fussgänger-LSA
+  const [segmentLsa, setSegmentLsa] = useState<Map<number, { n: number; fussgaenger: number }>>(new Map())
+  // OSM-Bestand je Abschnitt (Knoten, FGS, LSA, Haltestellen; bestandOsm.ts), Schlüssel = Kandidaten-Kennungen. Seit 12.11.2026
+  // nach dem Übernehmen für alle Karten-Abschnitte geladen (Nutzer: «ich sehe keine Haltestelle, Knoten, FGS auf der Karte»),
+  // nicht erst beim Öffnen des Reiters «Bestand»; der Plan nimmt ihn von hier.
+  const bestandOsmRef = useRef(new Map<string, BestandOsm>())
+  const [bestandOsmStand, setBestandOsmStand] = useState(0)   // zählt die geladenen OSM-Bestände (Querstrassen in der Segmenttabelle)
+  const bestandOsmUebernehmen = (s: Section, roh: BestandRoh | null): BestandOsm => {
+    const achsen = avAchsen(s, true)
+    const osm = roh ? bestandAuswerten(roh, achsen) : { fgs: [], knoten: [], lsa: [], haltestellen: [] }
+    bestandOsmRef.current.set((s.candIds ?? []).join(','), osm)
+    setBestandOsmStand(n => n + 1)
+    // Kartenebene «Bestand»: dieselben Objekte auf der Karte, je Abschnitt ergänzt
+    const wgs = (p: P) => zuWgs(p[0], p[1])
+    const neu: EbenenObjekt[] = [
+      ...osm.knoten.map(n => ({ id: `kn:${n.id}`, punkt: wgs(n.p), klasse: 'knoten', wert: `${n.armeTotal}`, text: `Knoten ${n.id} (OSM): ${n.armeTotal} Arme${n.name ? `, ${n.name}` : ''}${n.lsa ? ' · LSA' : ''} · Station ${Math.round(n.s)} m` })),
+      ...osm.fgs.map(f => ({ id: `fgs:${f.id}`, punkt: wgs(f.p), klasse: f.art === 'fgs' ? 'fgs' : 'querung', text: `${QUERUNG_TEXT[f.art]} ${f.id} (OSM)${f.signal ? ' · LSA' : ''}${f.insel ? ' · Schutzinsel' : ''} · Station ${Math.round(f.s)} m` })),
+      ...osm.lsa.map(l => ({ id: `lsa:${l.id}`, punkt: wgs(l.p), klasse: 'lsa', text: `Lichtsignal ${l.id} (OSM)${l.fussgaenger ? ', Fussgänger-LSA' : ', Knoten-LSA'}` })),
+      ...osm.haltestellen.map(h => ({ id: `halt:${h.id}`, punkt: wgs(h.p), klasse: 'halt', text: `Haltestelle ${h.name} (OSM, ${h.tram ? 'Tram' : 'Bus'}) · Seite ${h.seiteOffen ? 'offen' : h.q < 0 ? 'B' : 'A'}` })),
+    ]
+    setEbenen(prev => { const alt = (prev.bestand ?? []).filter(o => !neu.some(n => n.id === o.id)); return ebenenMischen(prev, { bestand: [...alt, ...neu] }) })
+    return osm
+  }
   const avFuerAbschnitt = async (s: Section): Promise<{ achsen: P[][]; flaechen: AvFlaeche[] }> => {
     const generation=datenGeneration()
     const achsen = avAchsen(s)
     if (!achsen.length) throw new Error('Der Abschnitt hat keine Geometrie auf der Karte.')
     const schluessel = (s.candIds ?? []).join(',')
     const gemerkt = avCacheRef.current.get(schluessel)
-    if (gemerkt) return { achsen, flaechen: gemerkt }
+    if (gemerkt) { segmentAvNachfuehren(s, gemerkt); return { achsen, flaechen: gemerkt } }
     const KACHEL = 500
     const kacheln = new Map<string, [number, number]>()
     for (const l of achsen) for (const [e, n] of l) {
@@ -3334,6 +2437,7 @@ export default function App() {
     }
     if(generation!==datenGeneration())return {achsen,flaechen}
     avCacheRef.current.set(schluessel, flaechen)
+    segmentAvNachfuehren(s, flaechen)
     // Kartenebene «Amtliche Vermessung» (ebenen.ts): die gemessenen Flächen der gezeigten Arten sammeln
     setEbenen(prev => ebenenMischen(prev, { av: avObjekte(flaechen, cfgFuer(s).avKanton) }))
     return { achsen, flaechen }
@@ -3365,11 +2469,11 @@ export default function App() {
         setMsg(`Fahrbahnbreite: ${t}`, t.includes('nicht erreichbar') ? 'error' : 'info'); return
       }
       if(generation!==datenGeneration())return
-      const { achsen, flaechen } = av
+      const { flaechen } = av
       // Haltestelleninsel: die Fahrbahn misst nur bis zur Insel, wie beim automatischen Nachladen.
       const hsi = hatHaltestelle(s) ? await haltestelleninselMitOsm(s, avAchsen(s, true), flaechen, bordkanten(flaechen)) : null
       if(generation!==datenGeneration())return
-      const ermittlung = avBreiteErmitteln(achsen, flaechen, hsi), r = ermittlung.messung, insel = ermittlung.insel
+      const ermittlung = avBreiteErmitteln(avAchsen(s, true), flaechen, hsi, inselAbschnitt(s, flaechen)), r = ermittlung.messung, insel = ermittlung.insel
       const inzwischenEigen = (x: Section) => ['manuell','gemessen','bestaetigt'].includes(x.quelle.fahrbahnbreite ?? '') &&
         (x.quelle.fahrbahnbreite !== s.quelle.fahrbahnbreite || !Object.is(x.fahrbahnbreite,s.fahrbahnbreite))
       if (hsi && ziel === 'abschnitt') {
@@ -3384,7 +2488,8 @@ export default function App() {
         : inzwischenEigen(x) ? x
         : ziel === 'plan' ? (x.aufteilung ? { ...x, aufteilung: { ...x.aufteilung, fahrbahn: wert } } : x)
         : avBreiteUebernehmen(x, ermittlung, city, velostrasseNachfuehren))))
-      setMsg(`Fahrbahnbreite ${numDE(wert, 1)} m: Median aus ${r.n} Querschnitten, Spannweite ${numDE(r.min, 1)}–${numDE(r.max, 1)} m. ` +
+      setMsg(`Fahrbahnbreite ${numDE(wert, 1)} m: Median aus ${r.n} Querschnitten ${r.messung === 'bord' ? 'alle 1 m senkrecht zum AV-Bord (ohne Einmündungen)'
+        : 'alle 5 m quer zur OSM-Achse (kein Bord gefunden, aus OSM geschätzt)'}, Spannweite ${numDE(r.min, 1)}–${numDE(r.max, 1)} m. ` +
         'Die Fläche umfasst auch Parkierung, Busbuchten und Tramgleise.'
         + (insel ? ` Mittelinsel ${numDE(insel.breite, 2)} m breit, ${insel.laenge} m lang; an ihr ${numDE(insel.fahrbahn, 1)} m von Bord zu Bord.` : ''), 'ok')
     } catch (err) {
@@ -3413,7 +2518,10 @@ export default function App() {
   // nicht zu sehen ist, springt die Karte hin. -> neuer Ausschnitt oder null (Karte blieb).
   const abschnittInsBild = (map: import('leaflet').Map, s: Section): [[number, number], [number, number]] | null => {
     const candById = new Map(candsRef.current.map(c => [c.id, c]))
-    const pts = (s.candIds ?? []).flatMap(id => candById.get(id)?.geom ?? [])
+    return punkteInsBild(map, (s.candIds ?? []).flatMap(id => candById.get(id)?.geom ?? []))
+  }
+  // dasselbe für beliebige Punkte (seit 12.11.2026: ein Segment, Messen in den Querschnitt eines Segments)
+  const punkteInsBild = (map: import('leaflet').Map, pts: { lat: number; lon: number }[]): [[number, number], [number, number]] | null => {
     if (!pts.length) return null
     let s0 = Infinity, n0 = -Infinity, w0 = Infinity, e0 = -Infinity
     for (const p of pts) { s0 = Math.min(s0, p.lat); n0 = Math.max(n0, p.lat); w0 = Math.min(w0, p.lon); e0 = Math.max(e0, p.lon) }
@@ -3435,7 +2543,10 @@ export default function App() {
   const [berichtSec, setBerichtSec] = useState<number | null>(null)   // Bericht der Planung offen (Abschnitt-Id)
   const [zuSec, setZuSec] = useState<Set<number>>(new Set())          // eingeklappte Abschnitte
   const [planTab, setPlanTab] = useState<Set<number>>(new Set())      // Abschnitte mit offenem Reiter «Planen»
-  const [hauptAnsicht, setHauptAnsicht] = useState<'bewerten' | 'planen'>('bewerten')   // Kopf: Bewerten | Planen
+  // Grundansicht im Kopf (seit 13.11.2026, ansicht.ts): Bewerten | Planen, im Browser gemerkt; vorher Bestand | Bewerten | Planen
+  // (seit 22.10.2026), die nur die Reiter umstellten. «Bestand» ist seither ein Reiter in «Planen».
+  const [ansicht, setAnsicht] = useState<Ansicht>(() => ansichtLesen() ?? 'bewerten')
+  const planenAn = !!cityCfg.aufteilung && ansicht === 'planen'   // Städte ohne Planung zeigen immer «Bewerten»
   const [berichtWahl, setBerichtWahl] = useState(false)               // Kopf: Wahl unter «Bericht / PDF» offen
   const [streckeAuf, setStreckeAuf] = useState(false)                 // Strecken-Leiste: Abschnitte aufgeklappt
   const sectionsRef = useRef(sections); sectionsRef.current = sections
@@ -3450,9 +2561,67 @@ export default function App() {
     setTimeout(() => document.getElementById('sec-' + idx)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
   }, [])
   const markerKlick = useCallback((num: number) => zumAbschnitt(num - 1), [zumAbschnitt])
-  const tabSetzen = (id: number, t: 'bewerten' | 'planen') =>
+  const [bestandTab, setBestandTab] = useState<Set<number>>(new Set())   // Abschnitte mit offenem Reiter «Bestand»
+  const tabSetzen = (id: number, t: 'bestand' | 'bewerten' | 'planen') => {
     setPlanTab(p => { const n = new Set(p); if (t === 'planen') n.add(id); else n.delete(id); return n })
+    setBestandTab(p => { const n = new Set(p); if (t === 'bestand') n.add(id); else n.delete(id); return n })
+  }
+  // Bestandesplan je Abschnitt (Bestandsplan.tsx): AV und Parkfelder aus den Zwischenspeichern, OSM-Objekte eigens; Schlüssel
+  // = Abschnitt, neu geladen, wenn sich seine Segmente ändern (candIds)
+  const [bestandDaten, setBestandDaten] = useState<Map<number, BestandAnzeige & { schluessel: string }>>(new Map())
+  const [massstab, setMassstab] = useState<Massstab>(500)
+  // Massstab je Plan (seit 13.11.2026, Prüfung Änderungsplan): der Bestandesplan behält 1:500, Übersichtsplan der Planung und
+  // Änderungsplan (Klappe «Übersichtspläne», Rollenblätter der Berichte) beginnen bei 1:200 wie das Berner Plandossier
+  const [massstabPlan, setMassstabPlan] = useState<Massstab>(200)
+  const bestandLaufend = useRef(new Set<string>())
+  const bestandLaden = async (secId: number) => {
+    const s = sectionsRef.current.find(x => x.id === secId)
+    if (!s || !s.candIds?.length) return
+    const schluessel = s.candIds.join(',')
+    if (bestandDaten.get(secId)?.schluessel === schluessel || bestandLaufend.current.has(schluessel)) return
+    bestandLaufend.current.add(schluessel)
+    try {
+      const achsen = avAchsen(s, true)
+      const ab = abwicklung(achsen)
+      let flaechen: PlanFlaeche[] = [], bordFlaechen: PlanFlaeche[] = [], raender: ReturnType<typeof fahrbahnraender> = [], avRoh: AvFlaeche[] = []
+      try {
+        const av = await avFuerAbschnitt(s)
+        avRoh = av.flaechen
+        flaechen = flaechenAbwickeln(av.flaechen, f => f.art, ab)
+        bordFlaechen = flaechenAbwickeln(av.flaechen, f => f.art, ab, 25, ENDE_ZUGABE_M)
+        raender = fahrbahnraender(flaechen.filter(f => f.art === 'Strasse_Weg'), ab.laenge, 1, 25, flaechen.filter(f => f.art === 'Verkehrsinsel'))
+      } catch (err) {
+        setBestandDaten(prev => new Map(prev).set(secId, { schluessel, ab, flaechen: [], park: [], raender: [], osm: null, fehler: `Amtliche Vermessung: ${(err as Error).message}` }))
+        return
+      }
+      const parkRoh = await parkFuerAbschnitt(s).catch(() => [] as ParkFlaeche[])
+      // Parkfelder mit ihrer Lage am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): Seite, «in der Fahrbahn» bzw. auf Trottoirniveau und
+      // Parkregel über die Bordpunkte (parkAmBord.ts); der Plan zeichnet die Parkierung ab der äusseren Feldkante
+      const parkBord = parkFelderAmBord(parkRoh, messungAbschnitt(achsen, avRoh), parkRegelStadt(cfgFuer(s).parkierung))
+      const park = flaechenAbwickeln(parkBord, f => (f.zweirad ? 'zweirad' : f.verbot ? 'parkverbot' : 'park'), ab)
+      setBestandDaten(prev => new Map(prev).set(secId, { schluessel, ab, flaechen, bordFlaechen, park, raender, osm: null }))
+      let osm = bestandOsmRef.current.get(schluessel)
+      if (!osm) {
+        const geom = s.candIds.flatMap(id => candsRef.current.find(c => c.id === id)?.geom ?? [])
+        const roh = await ladeBestandOsm(geom).catch(() => null)
+        osm = bestandOsmUebernehmen(s, roh)
+        if (!roh) setMsg('Bestandesplan: OpenStreetMap nicht erreichbar; der Plan zeigt nur AV und Parkfelder.', 'info')
+      }
+      // BAV-Haltekanten (seit 13.11.2026 abends; Nutzerbefund Aegertenstrasse): Lage der Haltestellen im Plan. Einmal je Abschnitt
+      // (kantenBav gesetzt); fällt der BAV aus, bleibt der Bestand ohne Kanten wie bisher und der nächste Aufruf versucht es neu
+      if (osm.kantenBav === undefined) {
+        const kanten = await ladeKantenBav(achsen).catch((e: unknown) => { console.warn('BAV-Haltekanten nicht geladen', e); return null })
+        if (kanten) { osm = bavKantenZuordnen(osm, kanten, achsen); bestandOsmRef.current.set(schluessel, osm) }
+      }
+      setBestandDaten(prev => { const e = prev.get(secId); return e && e.schluessel === schluessel ? new Map(prev).set(secId, { ...e, osm: osm! }) : prev })
+    } finally { bestandLaufend.current.delete(schluessel) }
+  }
   const berichtSchliessen = useCallback(() => setBerichtSec(null), [])
+  // Planungsbericht (seit 12.11.2026, Etappe E7): beim Öffnen den Bestand des Abschnitts laden (Übersichtsleiste und Rollenblätter);
+  // bis er da ist, öffnet der Bericht ohne Pläne und ergänzt sie danach
+  useEffect(() => { if (berichtSec != null) void bestandLaden(berichtSec) }, [berichtSec])   // eslint-disable-line react-hooks/exhaustive-deps
+  const [bestandBericht, setBestandBericht] = useState<{ secId: number; luftbild: boolean; modus?: PlanArt } | null>(null)   // Bericht Bestand, Übersichtsplan der Planung oder Änderungsplan offen (modus seit 13.11.2026, P4)
+  const bestandBerichtSchliessen = useCallback(() => setBestandBericht(null), [])
   const parkCacheRef = useRef(new Map<string, ParkFlaeche[]>())
   const parkFuerAbschnitt = async (s: Section): Promise<ParkFlaeche[]> => {
     const stadt = cfgFuer(s).parkierung
@@ -3495,20 +2664,33 @@ export default function App() {
       // dabei nie verloren: Hat eine schon geänderte Planung keine,
       // kommen die gemessenen an die Ränder (mitTrottoirs).
       const achsen = avAchsen(s, true), kanten = bordkanten(flaechen)
+      // Parkfelder am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4, parkAmBord.ts): Seite, Lage (Fahrbahn, Trottoirniveau, ausserhalb) und
+      // Parkregel über die Bordpunkte der Messquerschnitte statt quer zur OSM-Achse; ohne Bord bleiben die Felder ohne Angabe (wie bisher)
+      const parkBord = parkFelderAmBord(park ?? [], messungAbschnitt(achsen, flaechen), parkRegelStadt(cfgFuer(s).parkierung))
       // Autoparkierung (für Trottoirniveau, Tiefe, versetzt) getrennt von den Velo- und Motorradfeldern (Platzbedarf, seit 23.10.2026)
-      const auto = (park ?? []).filter(f => !f.zweirad)
-      const zweirad = zweiradJeSeite(achsen, flaechen, park ?? [])
+      const auto = parkBord.filter(f => !f.zweirad)
+      const zweirad = zweiradJeSeite(achsen, flaechen, parkBord)
       const pt = parkierungAufTrottoir(achsen, flaechen, auto)   // Parkierung auf der Trottoirfläche je Seite
+      // AV-Werte je Segment mit den Parkfeldern (seit 12.11.2026, E8b): Grün und Parkierung auf dem Trottoir je Segment; ersetzt die
+      // Werte ohne Parkfelder aus segmentAvNachfuehren
+      { const idsP = s.candIds ?? [], achsenP = avAchsen(s, true)
+        if (idsP.length && achsenP.length === idsP.length) {
+          const werteP = segmentWerteAlle(achsenP, flaechen, kanten, auto)
+          setSegmentAv(prev => { const m = new Map(prev); idsP.forEach((id, i) => m.set(id, werteP[i])); return m })
+        } }
       const tiefe = parkierungTiefe(achsen, auto)                 // Tiefe und Anordnung der Parkierung je Seite
       // Trottoir mit Parkierung darauf darf um die Parktiefe breiter sein als die Grenze für Plätze (Neubrückstrasse)
-      const tr = trottoirbreiten(achsen, flaechen, kanten, { links: pt.links ? (tiefe.links?.tiefe ?? 2) + 0.5 : 0, rechts: pt.rechts ? (tiefe.rechts?.tiefe ?? 2) + 0.5 : 0 })
+      // seit 13.11.2026 (Plan AV-Geometrie A3) am AV-Bord senkrecht nach aussen, ohne Bord wie bisher quer zur OSM-Achse
+      const tr = trottoirbreitenAv(achsen, flaechen, kanten, { links: pt.links ? (tiefe.links?.tiefe ?? 2) + 0.5 : 0, rechts: pt.rechts ? (tiefe.rechts?.tiefe ?? 2) + 0.5 : 0 })
       const versetzt = parkierungVersetzt(achsen, auto, tiefe)          // Parkierung abwechselnd A und B
-      const insel = mittelinsel(achsen, flaechen, kanten)              // Mittelinsel (kurze Insel, auch Schutzinsel)
+      const insel = inselAbschnitt(s, flaechen, kanten)                // Mittelinsel (kurze Insel, auch Schutzinsel), je Segment mit Handwerten
       // Haltestelleninsel (Wartebereich mit Veloumfahrung bzw. Fahrspur dahinter), nur mit Haltestelle im Abschnitt
       const hsi = hatHaltestelle(s) ? await haltestelleninselMitOsm(s, achsen, flaechen, kanten) : null
       // lange Insel ohne Haltestelle: Mittelstreifen, trennt zwei Fahrbahnteile (nur Hinweis)
       const streifen = hsi ? null : mittelstreifen(achsen, flaechen, kanten)
-      const fb = Number.isFinite(s.fahrbahnbreite) ? null : fahrbahnbreite(achsen, flaechen, kanten)
+      // seit 13.11.2026 (Plan AV-Geometrie A3): Median der Messquerschnitte am AV-Bord, ohne Bord wie bisher quer zur OSM-Achse
+      const fbAv = fahrbahnbreiteAv(achsen, flaechen, kanten)
+      const fb = Number.isFinite(s.fahrbahnbreite) ? null : fbAv
       const netz = await netzLaden
       setSections(prev => prev.map(x => {
         if (x.id !== secId) return x
@@ -3533,20 +2715,26 @@ export default function App() {
         else delete neu.zweirad
         if (netz) neu.fussnetzGeoportal = netz.netz
         if (hsi) neu = haltestelleninselUebernehmen(neu, hsi, city, !!fb || x.quelle.fahrbahnbreite === 'av')
-        if (x.aufteilung && JSON.stringify(x.aufteilung) === JSON.stringify(startAufteilung(x, city, cityCfg.breiten))) neu.aufteilung = startAufteilung(neu, city, cityCfg.breiten)
-        else if (x.aufteilung) {
-          neu.aufteilung = mitTrottoirs(x.aufteilung, neu.trottoir!)
-          // ein schon gewähltes Netz bleibt; sonst das aus dem Geoportal
-          if (netz && fussnetzOptionen(city).includes(netz.netz) && !neu.aufteilung.fussnetz) neu.aufteilung = { ...neu.aufteilung, fussnetz: netz.netz, fussnetzQuelle: 'geoportal' }
-        }
+        // Seit 14.11.2026 (Plan Ablauf Bestand/Planung K4, Entscheid 16): eine Planung im Zustand «start» (Kopie von heute) folgt dem neuen
+        // Start (Musterquerschnitt der Segmente mit den neuen Werten); ein übernommener Vorschlag bekommt wie bisher die Trottoirs der AV,
+        // eine eigene Planung bleibt (nur ein fehlendes Fussverkehrsnetz kommt aus dem Geoportal). Bis dahin: Textvergleich mit dem Start.
+        const startX = x.aufteilung ? musterStart(x, segmenteHeuteVon(x), city, cityCfg.breiten) : null
+        const zustand = x.aufteilung ? herkunftVon(x.aufteilung, startX) : null
+        if (x.aufteilung && zustand === 'start') neu.aufteilung = planungNachBestand(x.aufteilung, startX, () => musterStart(neu, segmenteHeuteVon(neu), city, cityCfg.breiten))
+        else if (x.aufteilung) neu.aufteilung = zustand === 'hand' ? x.aufteilung : mitTrottoirs(x.aufteilung, neu.trottoir!)
+        // ein schon gewähltes Netz bleibt; sonst das aus dem Geoportal (kein Element, darum auch in einer eigenen Planung)
+        if (neu.aufteilung && netz && fussnetzOptionen(city).includes(netz.netz) && !neu.aufteilung.fussnetz) neu.aufteilung = { ...neu.aufteilung, fussnetz: netz.netz, fussnetzQuelle: 'geoportal' }
         return neu
       }))
       const trText = (m: number | null, g?: number | null) => (m != null ? `${numDE(m, 2)} m${g != null ? ` hinter einem Grünstreifen von ${numDE(g, 2)} m` : ''}` : 'keines')
       const aufTr = (ja: boolean, m: number | null) => (ja && m != null ? ' (mit Parkierung auf Trottoirniveau)' : '')
-      const pText = (x?: { tiefe: number; art: string; winkel?: number; angenommen?: boolean }, seite?: string) => (x && x.art !== 'laengs'
-        ? ` · Parkierung Seite ${seite} ${x.art === 'schraeg' ? `schräg${x.winkel ? ` ${x.winkel}°` : ''}` : x.art === 'quer' ? 'senkrecht' : 'schräg oder senkrecht'} ${numDE(x.tiefe, 2)} m${x.angenommen ? ' (angenommen)' : ''}` : '')
+      // Längsparkierung am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): erfasste Feldtiefe und angesetzte Breite nach der Parkregel
+      const pText = (x?: { tiefe: number; art: string; winkel?: number; angenommen?: boolean; angesetzt?: number }, seite?: string) => (x && x.art !== 'laengs'
+        ? ` · Parkierung Seite ${seite} ${x.art === 'schraeg' ? `schräg${x.winkel ? ` ${x.winkel}°` : ''}` : x.art === 'quer' ? 'senkrecht' : 'schräg oder senkrecht'} ${numDE(x.tiefe, 2)} m${x.angenommen ? ' (angenommen)' : ''}`
+        : x?.angesetzt != null ? ` · Längsparkierung Seite ${seite}: Parkfelder ${parkMassText(x.tiefe, x.angesetzt)}${x.angesetzt - x.tiefe > 0.005 ? ' (zur Fahrbahn hin ergänzt, Rechenannahme)' : ''}` : '')
       if (park != null) setMsg(`Amtliche Vermessung${park.length ? ' und Parkfelder' : ''} geladen. Trottoir Seite A ${trText(tr.rechts, tr.gruen?.rechts)}${aufTr(pt.rechts, tr.rechts)}, Seite B ${trText(tr.links, tr.gruen?.links)}${aufTr(pt.links, tr.links)}` +
-        `${fb ? `, Fahrbahnbreite ${numDE(Math.round(fb.median * 10) / 10, 1)} m` : ''} (Median der Querschnitte alle 5 m)`
+        `${fb ? `, Fahrbahnbreite ${numDE(Math.round(fb.median * 10) / 10, 1)} m` : ''} (Median der Querschnitte ${fbAv?.messung === 'bord'
+          ? 'alle 1 m senkrecht zum AV-Bord, ohne Einmündungen' : 'alle 5 m quer zur OSM-Achse, aus OSM geschätzt'})`
         + `${pText(tiefe.rechts, 'A')}${pText(tiefe.links, 'B')}`
         + `${versetzt ? ` · Parkierung versetzt (abwechselnd Seite A und B; Seite ${versetzt === 'rechts' ? 'A' : 'B'} zählt im Querschnitt nicht)` : ''}`
         + (['rechts', 'links'] as const).map(k => { const z = zweirad[k]; return z ? ` · ${z.art === 'beide' ? 'Velo- und Motorradfelder' : z.art === 'motorrad' ? 'Motorradfelder' : 'Velofelder'} Seite ${k === 'rechts' ? 'A' : 'B'} `
@@ -3562,22 +2750,23 @@ export default function App() {
             : hsi.wartehalle === 'keine' ? ', Insel ohne Wartehalle (OSM)' : ''}; Haltestellentyp angenommen, bitte prüfen` : ''}.`, 'ok')
       // Markierungen im Luftbild für die Spurbreiten von heute (markierungenAbschnitt, seit 25.10.2026: beim Wechsel in
       // die Planung aus AV und Luftbild messen); einmal je Abschnitt, im Hintergrund. Eine unveränderte Planung folgt.
-      if (!s.markierung && !s.querschnittHeute && !s.ohneFahrbahn) {
+      if ((!s.markierung || !s.markierung.stationen) && !s.ohneFahrbahn) {   // ohne Stationen (ältere Datei): neu lesen, damit die Markierung je Segment gilt (E8b)
         setMkLaden(secId)
-        markierungenAbschnitt(achsen, flaechen, s.datenOrt?.stadt === 'bern' ? 'bern2026' : 'swissimage').then(m => {
+        // seit 13.11.2026 zusätzlich je Segment ein Querschnitt an der Segmentmitte (jedes Segment hat einen eigenen)
+        markierungenAbschnitt(achsen, flaechen, s.datenOrt?.stadt === 'bern' ? 'bern2026' : 'swissimage', segmentMitten(achsen)).then(m => {
           setSections(prev => prev.map(x => {
             if (x.id !== secId) return x
-            const vorher = startAufteilung(x, city, cityCfg.breiten)
+            // Start vor den Markierungen (Musterquerschnitt), nur für eine Planung ohne Zustand (ältere Daten, herkunftVon)
+            const vorher = musterStart(x, segmenteHeuteVon(x), city, cityCfg.breiten)
             // Querstriche der gelesenen Querschnitte für die Kartenebene «Erkannte Markierungen» (nicht im Abschnitt gespeichert)
             const { striche, ...mOhne } = m ?? { striche: undefined }
             if (striche?.length) setEbenen(prev => ebenenMischen(prev, { markierung: striche.map((st, k) => ({
               id: `mk:${secId}:${k}`, linien: [[zuWgs(st.a[0], st.a[1]), zuWgs(st.b[0], st.b[1])]], klasse: st.art,
               text: st.art === 'linie' ? 'Im Luftbild erkannte Linie' : 'Bordkante (AV), Rand der Messung' })) }))
             const neu: Section = { ...x, markierung: m ? mOhne as NonNullable<Section['markierung']> : { breiten: [], querschnitte: 0, stuecke: [] } }
-            if (x.aufteilung && JSON.stringify(x.aufteilung.teile) === JSON.stringify(vorher.teile)) {
-              const st = startAufteilung(neu, city, cityCfg.breiten)
-              neu.aufteilung = { ...x.aufteilung, teile: st.teile }
-            }
+            // seit 14.11.2026 (K4, Entscheid 16, Abnahmetest 3): nur eine Planung im Zustand «start» folgt den erkannten Breiten; eine
+            // eigene Planung bleibt, auch wenn sie dem Bestand gleicht (bis dahin: Textvergleich der Teile)
+            neu.aufteilung = planungNachBestand(x.aufteilung, vorher, () => musterStart(neu, segmenteHeuteVon(neu), city, cityCfg.breiten))
             return neu
           }))
         }).catch(() => {
@@ -3602,22 +2791,26 @@ export default function App() {
       .filter(Boolean).join(' · '),
   } : null), [planAv, sections])
 
-  const messungStarten = (secId: number, seite: 'A' | 'B', plan = false, teil?: { ziel: 'plan' | 'heute'; nr?: number }) => {
+  const messungStarten = (secId: number, seite: 'A' | 'B', plan = false, teil?: { ziel: 'plan' | 'heute'; nr?: number }, segment?: Messung['segment']) => {
     const map = mapRef.current
     if (!map) return
     setTeilModus(false)
     const idx = sections.findIndex(s => s.id === secId)
     if (idx < 0) return
-    // Die Bordsteinkanten kommen für das, was nach abschnittInsBild im Bild ist.
-    const ziel = abschnittInsBild(map, sections[idx])
+    // Die Bordsteinkanten kommen für das, was nach abschnittInsBild im Bild ist. In den Querschnitt eines Segments
+    // (seit 12.11.2026): das Segment ins Bild statt des ganzen Abschnitts
+    const segGeom = segment?.ziel === 'querschnitt' || segment?.ziel === 'plan' ? candsRef.current.find(c => c.id === segment.candId)?.geom : undefined
+    const ziel = segGeom?.length ? punkteInsBild(map, segGeom) : abschnittInsBild(map, sections[idx])
     const b = map.getBounds()
     const { e, n, r } = ziel ? avAusschnitt(ziel[0][0], ziel[0][1], ziel[1][0], ziel[1][1])
       : avAusschnitt(b.getSouth(), b.getWest(), b.getNorth(), b.getEast())
     // Formen, deren Breite die ganze Fläche ist (Velostrasse, Wege): Messart «Ganze Fläche» vorgewählt
     const f = seite === 'A' ? seiteA(sections[idx]) : seiteB(sections[idx])
     const flaeche = FLAECHEN_FORMEN.includes(f.ist as IstFuehrungsform)
-    setMessung({ secId, seite, titel: plan ? `Abschnitt ${idx + 1}` : `Abschnitt ${idx + 1}, Seite ${seite}`,
-      modus: plan ? 'hand' : flaeche ? 'flaeche' : 'kante', kanten: [], laden: true, punkte: [],
+    const segTitel = segment ? `Segment ${segment.nr ?? ''}${segment.ziel === 'breite' ? `, Seite ${seite}` : segment.ziel === 'trottoir' ? ` · Trottoir ${seite}` : segment.ziel === 'inselBreite' ? ' · Inselbreite' : segment.ziel === 'querschnitt' ? ' · heute' : segment.ziel === 'plan' ? ' · Planung' : ' · Insellänge'}` : null
+    setMessung({ secId, seite, titel: segTitel ?? (plan ? `Abschnitt ${idx + 1}` : `Abschnitt ${idx + 1}, Seite ${seite}`),
+      modus: segment && segment.ziel !== 'querschnitt' && segment.ziel !== 'plan' ? (segment.ziel === 'breite' ? 'kante' : 'hand') : plan ? 'hand' : flaeche ? 'flaeche' : 'kante', kanten: [], laden: true, punkte: [],
+      ...(segment ? { segment } : {}),
       ...(plan ? { plan: true, teilArt: 'Trottoir' as TeilArt, ziel: teil?.ziel ?? 'plan', teilNr: teil?.nr, wie: teil?.nr != null ? 'teil' as const : 'neu' as const } : {}) })
     void messAvLaden(e, n, r)
   }
@@ -3642,6 +2835,23 @@ export default function App() {
     const m = messungRef.current
     if (!m) return
     const p = zuLv95(lat, lon)
+    if (m.halt) {
+      // Haltestellenmarkierung (seit 14.11.2026, Plan Ablauf Bestand/Planung K5): jeder Punkt an der nächsten AV-Bordkante im Fangradius
+      // (wie «Zwei Punkte», aber ohne Lot auf den ersten Punkt: beide liegen längs derselben Kante), sonst am Klickpunkt; auch während
+      // die Kanten laden und ohne AV. Ein dritter Klick beginnt neu
+      const map = mapRef.current
+      let radius = 0
+      if (map && m.kanten.length) {
+        const pt = map.latLngToContainerPoint([lat, lon]), q2 = map.containerPointToLatLng([pt.x + QS_FANG_PX, pt.y])
+        radius = Math.min(QS_FANG_MAX_M, abstand(p, zuLv95(q2.lat, q2.lng)))
+      }
+      const f = haltPunktFangen(p, m.kanten, radius)
+      const neu = m.punkte.length >= 2
+      const punkte = neu ? [f.p] : [...m.punkte, f.p], kante = neu ? [f.kante] : [...m.halt.kante, f.kante]
+      setMessung({ ...m, punkte, halt: { ...m.halt, kante },
+        ergebnis: punkte.length === 2 ? { breite: abstand(punkte[0], punkte[1]), von: punkte[0], bis: punkte[1] } : undefined })
+      return
+    }
     if (m.modus === 'flaeche') {
       if (m.laden) return
       const r = messeFlaeche(p, m.kanten)
@@ -3675,54 +2885,86 @@ export default function App() {
     const m = messungRef.current
     if (!m?.ergebnis || !m.plan) return
     const wert = aufZentimeter(m.ergebnis.breite)
-    // Als Fahrbahnbreite (seit 27.10.2026: ganze Fläche messen, dann die Elemente; das letzte ergibt sich mit «= Rest»)
-    if (ziel === 'fahrbahn') {
-      setSections(prev => prev.map(s => {
-        if (s.id !== m.secId) return s
-        if (m.ziel === 'heute') {
-          const unveraendert = !!s.aufteilung && JSON.stringify(s.aufteilung) === JSON.stringify(startAufteilung(s, city, cityCfg.breiten))
-          const neu: Section = { ...s, fahrbahnbreite: wert, quelle: { ...s.quelle, fahrbahnbreite: 'gemessen' } }
-          if (!s.aufteilung || unveraendert) neu.aufteilung = startAufteilung(neu, city, cityCfg.breiten)
-          return neu
-        }
-        const a = s.aufteilung ?? startAufteilung(s, city, cityCfg.breiten)
-        return { ...s, aufteilung: { ...a, fahrbahn: wert } }
-      }))
-      setMessung({ ...m, punkte: [], ergebnis: undefined })
-      setMsg(`${numDE(wert, 2)} m als Fahrbahnbreite ${m.ziel === 'heute' ? 'von heute' : 'der Planung'} übernommen; die übrigen Elemente messen, das letzte mit «= Rest» in der Liste.`, 'ok')
-      return
-    }
     // neues Element an der gewählten Stelle (die Position war nicht wählbar, «Heute» hat keine Liste)
     const neuTeile = (teile: Teil[]) => {
       if (ziel !== 'neu') return teile.map((t, i) => (i === m.teilNr ? { ...t, breite: wert, angenommen: undefined } : t))
       const t = [...teile]; t.splice(Math.min(m.an ?? t.length, t.length), 0, { art: m.teilArt ?? 'Trottoir', breite: wert }); return t
     }
+    // In den Querschnitt von heute eines Segments (seit 12.11.2026, Etappe E5): SegmentHand.querschnitt, ausgehend vom
+    // Querschnitt von heute des Segments (heuteJeSegment); Fahrbahnbreite als Fahrbahn des Segments
+    if (m.ziel === 'heute' && m.segment?.ziel === 'querschnitt') {
+      const x = segmentHeuteFuer(m.segment.candId)
+      if (!x) return
+      if (ziel === 'fahrbahn') segmentFahrbahnSetzen(m.segment.candId, wert, 'gemessen')
+      else segmentHeuteSetzen(m.segment.candId, neuTeile(x.h.heute.a0.teile))
+      setMessung({ ...m, punkte: [], ergebnis: undefined })
+      const wo = `im Querschnitt von heute von Segment ${m.segment.nr ?? ''}`
+      setMsg(ziel === 'fahrbahn' ? `${numDE(wert, 2)} m als Fahrbahnbreite von Segment ${m.segment.nr ?? ''} übernommen; weiter messen oder «Fertig».`
+        : ziel === 'neu' ? `${numDE(wert, 2)} m als neues Element «${TEIL_LABEL[m.teilArt ?? 'Trottoir']}» ${wo} eingefügt; weiter messen oder «Fertig».`
+        : `${numDE(wert, 2)} m als Breite von Element ${(m.teilNr ?? 0) + 1} ${wo} übernommen; weiter messen oder «Fertig».`, 'ok')
+      return
+    }
+    // In die Planung eines Segments von Hand (seit 12.11.2026, Etappe E8): segmentPlanung[candId].aufteilung; besteht sie nicht
+    // (mehr), geschieht nichts (die Messung startet nur aus der Liste, die sie bearbeitet)
+    if ((m.ziel ?? 'plan') === 'plan' && m.segment?.ziel === 'plan') {
+      const candId = m.segment.candId
+      const w = sections.find(s => s.id === m.secId)?.segmentPlanung?.[candId]
+      if (!w?.aufteilung) { setMsg(`Segment ${m.segment.nr ?? ''} hat keine Planung von Hand mehr.`, 'info'); return }
+      undoMerken(`Messung in Segment ${m.segment.nr ?? ''} rückgängig`)
+      setSections(prev => prev.map(s => {
+        const alt = s.id === m.secId ? s.segmentPlanung?.[candId] : undefined
+        if (!alt?.aufteilung) return s
+        const a = ziel === 'fahrbahn' ? { ...alt.aufteilung, fahrbahn: wert } : { ...alt.aufteilung, teile: neuTeile(alt.aufteilung.teile) }
+        return { ...s, segmentPlanung: { ...s.segmentPlanung, [candId]: { ...alt, aufteilung: a } } }
+      }))
+      setMessung({ ...m, punkte: [], ergebnis: undefined })
+      const wo = `in der Planung von Segment ${m.segment.nr ?? ''}`
+      setMsg(ziel === 'fahrbahn' ? `${numDE(wert, 2)} m als Fahrbahnbreite ${wo} übernommen; weiter messen oder «Fertig».`
+        : ziel === 'neu' ? `${numDE(wert, 2)} m als neues Element «${TEIL_LABEL[m.teilArt ?? 'Trottoir']}» ${wo} eingefügt; weiter messen oder «Fertig».`
+        : `${numDE(wert, 2)} m als Breite von Element ${(m.teilNr ?? 0) + 1} ${wo} übernommen; weiter messen oder «Fertig».`, 'ok')
+      return
+    }
+    // Querschnitt von heute ohne Segment: seit 14.11.2026 (Entscheid 6) gibt es keinen des Abschnitts mehr; gemessen wird je Segment
+    if (m.ziel === 'heute') { setMsg('Der Querschnitt von heute gilt je Segment: im Reiter «Bestand» das Segment wählen und dort messen.', 'info'); return }
+    // Als Fahrbahnbreite (seit 27.10.2026: ganze Fläche messen, dann die Elemente; das letzte ergibt sich mit «= Rest»)
+    if (ziel === 'fahrbahn') {
+      setSections(prev => prev.map(s => {
+        if (s.id !== m.secId) return s
+        const a = s.aufteilung ?? { ...startAufteilung(s, city, cityCfg.breiten), herkunft: 'start' as const }
+        return { ...s, aufteilung: { ...a, fahrbahn: wert } }
+      }))
+      setMessung({ ...m, punkte: [], ergebnis: undefined })
+      setMsg(`${numDE(wert, 2)} m als Fahrbahnbreite der Planung übernommen; die übrigen Elemente messen, das letzte mit «= Rest» in der Liste.`, 'ok')
+      return
+    }
     setSections(prev => prev.map(s => {
       if (s.id !== m.secId) return s
-      if (m.ziel === 'heute') {
-        // Querschnitt von heute (wie «Querschnitt am Luftbild · als heute»): Fahrbahn = Summe der Fahrbahnteile, Rest ausserhalb
-        const basis = s.querschnittHeute?.teile ?? startAufteilung(s, city, cityCfg.breiten).teile
-        const teile = neuTeile(basis)
-        const sum = (ts: Teil[]) => Math.round(ts.reduce((x, t) => x + (Number.isFinite(t.breite) ? t.breite : 0), 0) * 100) / 100
-        const fahrbahn = sum(teile.filter(istFahrbahnTeil)), seitenraum = sum(teile.filter(t => !istFahrbahnTeil(t)))
-        const unveraendert = !!s.aufteilung && JSON.stringify(s.aufteilung) === JSON.stringify(startAufteilung(s, city, cityCfg.breiten))
-        const neu: Section = { ...s, querschnittHeute: { teile, fahrbahn, seitenraum } }
-        delete neu.gesamtbreite
-        if (fahrbahn > 0) { neu.fahrbahnbreite = fahrbahn; neu.quelle = { ...s.quelle, fahrbahnbreite: 'gemessen' } }
-        if (!s.aufteilung || unveraendert) neu.aufteilung = startAufteilung(neu, city, cityCfg.breiten)
-        return neu
-      }
       const a = s.aufteilung ?? startAufteilung(s, city, cityCfg.breiten)
-      return { ...s, aufteilung: { ...a, teile: neuTeile(a.teile) } }
+      return { ...s, aufteilung: { ...a, teile: neuTeile(a.teile), herkunft: 'hand' } }   // Messen in die Planung: Planung von Hand (seit 14.11.2026)
     }))
     setMessung({ ...m, punkte: [], ergebnis: undefined })
-    const wohin = m.ziel === 'heute' ? 'im Querschnitt von heute' : 'in der Planung'
-    setMsg(ziel === 'neu' ? `${numDE(wert, 2)} m als neues Element «${TEIL_LABEL[m.teilArt ?? 'Trottoir']}» ${wohin} eingefügt; weiter messen oder «Fertig».`
-      : `${numDE(wert, 2)} m als Breite von Element ${(m.teilNr ?? 0) + 1} ${wohin} übernommen; weiter messen oder «Fertig».`, 'ok')
+    setMsg(ziel === 'neu' ? `${numDE(wert, 2)} m als neues Element «${TEIL_LABEL[m.teilArt ?? 'Trottoir']}» in der Planung eingefügt; weiter messen oder «Fertig».`
+      : `${numDE(wert, 2)} m als Breite von Element ${(m.teilNr ?? 0) + 1} in der Planung übernommen; weiter messen oder «Fertig».`, 'ok')
   }
   const messungUebernehmen = () => {
     const m = messungRef.current
     if (!m?.ergebnis) return
+    // In ein Feld der Segmenttabelle (Breite je Way-Seite, Herkunft «gemessen»; Insel von Hand)
+    if (m.segment) {
+      if (m.segment.ziel === 'querschnitt' || m.segment.ziel === 'plan') return   // läuft über messungAlsTeil (Element für Element)
+      const c = candsRef.current.find(x => x.id === m.segment!.candId)
+      if (!c) { setMessung(null); return }
+      // seit 14.11.2026 über handSetzen: hat das Segment einen Querschnitt von heute von Hand, geht der Wert in dessen Element (K3a)
+      const wert = aufZentimeter(m.ergebnis.breite), w = m.segment.way
+      const insel = c.hand?.insel ?? { breite: 2, laenge: 10 }
+      const patch: Partial<SegmentHand> = m.segment.ziel === 'breite' ? { breite: { [w]: wert }, breiteGemessen: { ...(c.hand?.breiteGemessen ?? {}), [w]: true } }
+        : m.segment.ziel === 'trottoir' ? { trottoir: { [w]: wert } }
+        : { insel: m.segment.ziel === 'inselBreite' ? { ...insel, breite: wert } : { ...insel, laenge: Math.round(wert) } }
+      segmentHandSetzen(c.id, handSetzen(c.hand, patch, handKontext(c)))
+      setMessung(null)
+      setMsg(`${numDE(wert, 2)} m gemessen (${m.titel}) und ins Segment übernommen.`, 'ok')
+      return
+    }
     // Velostrasse: die Breite ist das Fahrband ohne Parkierung (Q 9) → je Seite mit Parkierung 1,90 m weg
     const s = sections.find(x => x.id === m.secId)
     const f = s && (m.seite === 'A' ? seiteA(s) : seiteB(s))
@@ -3733,10 +2975,163 @@ export default function App() {
     setMessung(null)
     setMsg(`Breite ${numDE(wert, 2)} m gemessen (${m.titel})${parkWeg ? `, ohne Parkierung ${numDE(parkWeg, 2)} m` : ''}.`, 'ok')
   }
+  // ── Haltestellenmarkierung messen (seit 14.11.2026, Plan Ablauf Bestand/Planung K5, Entscheid 8; haltestelleGemessen.ts) ──────────
+  // Aus der Liste im Reiter «Bestand» (neue Messung oder «neu messen») und aus den Zeilen «Haltestelle A/B» der Segmenttabelle (Seite
+  // und Segment ins Bild). Die Bordkanten der AV kommen wie bei der Breitenmessung; ohne AV der Stadt (kein avKanton) ohne Fangen.
+  const haltMessungStarten = (secId: number, opts: { seite?: 'A' | 'B'; ersetzt?: string; candId?: number } = {}) => {
+    const map = mapRef.current
+    const idx = sections.findIndex(s => s.id === secId)
+    if (!map || idx < 0) return
+    setTeilModus(false)
+    const sec = sections[idx]
+    const alt = opts.ersetzt ? sec.haltestellenGemessen?.find(x => x.id === opts.ersetzt) : undefined
+    const segGeom = opts.candId != null ? candsRef.current.find(c => c.id === opts.candId)?.geom : undefined
+    const ziel = alt ? punkteInsBild(map, [zuWgs(alt.a[0], alt.a[1]), zuWgs(alt.b[0], alt.b[1])])
+      : segGeom?.length ? punkteInsBild(map, segGeom) : abschnittInsBild(map, sec)
+    const b = map.getBounds()
+    const { e, n, r } = ziel ? avAusschnitt(ziel[0][0], ziel[0][1], ziel[1][0], ziel[1][1])
+      : avAusschnitt(b.getSouth(), b.getWest(), b.getNorth(), b.getEast())
+    const ohneAv = !cfgFuer(sec).avKanton
+    const nr = opts.candId != null ? segmentNummern.get(opts.candId) : undefined
+    setMessung({ secId, seite: opts.seite ?? 'A', modus: 'hand', kanten: [], laden: !ohneAv, punkte: [],
+      titel: `Abschnitt ${idx + 1}${opts.seite ? `, Seite ${opts.seite}` : ''}${nr ? ` (Segment ${nr})` : ''}${alt ? ' · neu messen' : ''}`,
+      halt: { kante: [], ...(opts.seite ? { seite: opts.seite } : {}), ...(alt ? { ersetzt: alt.id } : {}), ...(ohneAv ? { ohneAv: true } : {}) } })
+    if (!ohneAv) void messAvLaden(e, n, r)
+  }
+  // Lage der gesetzten Punkte (Messleiste): Seite, Stationen und Länge in der Abwicklung der Achse, wie im Plan
+  const haltMessungVorschau = (m: Messung) => {
+    if (!m.halt || m.punkte.length !== 2) return null
+    const sec = sections.find(s => s.id === m.secId)
+    const achsen = sec ? avAchsen(sec, true) : []
+    if (!achsen.length) return null
+    const x = haltMessungAus({ p: m.punkte[0], kante: !!m.halt.kante[0] }, { p: m.punkte[1], kante: !!m.halt.kante[1] }, m.halt.ersetzt ?? 'vorschau')
+    return { m: x, lage: haltMessungLage(x, abwicklung(achsen)) }
+  }
+  const haltMessungUebernehmen = () => {
+    const m = messungRef.current
+    if (!m?.halt || m.punkte.length !== 2) return
+    const ersetzt = m.halt.ersetzt
+    const neu = haltMessungAus({ p: m.punkte[0], kante: !!m.halt.kante[0] }, { p: m.punkte[1], kante: !!m.halt.kante[1] }, ersetzt)
+    const v = haltMessungVorschau(m)
+    undoMerken('Haltestellenmarkierung rückgängig')
+    setSections(prev => prev.map(s => {
+      if (s.id !== m.secId) return s
+      const liste = s.haltestellenGemessen ?? []
+      return { ...s, haltestellenGemessen: ersetzt && liste.some(x => x.id === ersetzt) ? liste.map(x => (x.id === ersetzt ? neu : x)) : [...liste, neu] }
+    }))
+    setMessung(null)
+    const kante = ohneKanteText(neu)
+    setMsg(`Haltestellenmarkierung ${ersetzt ? 'neu gemessen' : 'übernommen'}${v ? `: Seite ${v.lage.seite.toUpperCase()}, Station ${numDE(v.lage.s0, 1)}–${numDE(v.lage.s1, 1)} m, Länge ${numDE(v.lage.laenge, 2)} m` : ''}${kante ? ` (${kante})` : ''}. Sie gilt im Plan vor BAV, OSM-Plattform und Annahme.`, 'ok')
+  }
+  const haltMessungLoeschen = (secId: number, id: string) => {
+    undoMerken('Löschen der Haltestellenmarkierung rückgängig')
+    setSections(prev => prev.map(s => {
+      if (s.id !== secId || !s.haltestellenGemessen?.some(x => x.id === id)) return s
+      const liste = s.haltestellenGemessen.filter(x => x.id !== id)
+      const { haltestellenGemessen: _alt, ...rest } = s; void _alt
+      return liste.length ? { ...s, haltestellenGemessen: liste } : rest
+    }))
+    setMsg('Haltestellenmarkierung gelöscht; die Haltestelle folgt wieder BAV, OSM bzw. der Annahme.', 'ok')
+  }
+  // ── Fussgängerstreifen von Hand (seit 14.11.2026, Plan AV-Geometrie A5; fgsHand.ts, kartenbaustein/streifenHand.ts) ───────────────────
+  // Klick auf einen FGS im Plan (Reiter «Bestand», Übersichtspläne) öffnet den Bearbeiter wie im fgsCheck: die Teilstreifen mit ziehbaren
+  // Enden auf dem Luftbild; ein Ende nahe der AV-Bordkante sitzt 0,30 m vor ihr, auf der gezogenen Richtung (endeAmBordFangen, Fangradius
+  // wie beim Querschnitt am Luftbild); Breite, Teilen und Verbinden; «zurücksetzen» löscht die Angabe. Jede Änderung gilt sofort
+  // (Section.fgsHand) in allen drei Plänen, im Profil am FGS und im Bericht («Lage von Hand angepasst»).
+  const [fgsBearb, setFgsBearb] = useState<FgsBearb | null>(null)
+  const fgsBearbRef = useRef<FgsBearb | null>(null)
+  fgsBearbRef.current = fgsBearb
+  const fgsBearbeiten = (secId: number, k: FgsKlick) => {
+    const sec = sectionsRef.current.find(s => s.id === secId)
+    if (!sec || !k.teile.length) return
+    const b = bestandDaten.get(secId)
+    const pb = b && !b.fehler ? planBordGemerkt(b.ab, b.bordFlaechen ?? b.flaechen, b.osm ? abzweigungenVon(b.osm.knoten, b.ab) : []) : null
+    const hand = sec.fgsHand?.find(h => h.id === k.id)
+    const teile = hand?.teile ?? k.teile
+    setMessung(null); setQsa(null); setTeilModus(false)
+    setFgsBearb({ secId, id: k.id, titel: k.titel, teile, breite: hand?.breite ?? k.breite, linien: fgsFangLinien(pb) })
+    const map = mapRef.current, pts = teile.flatMap(t => [t.p0, t.p1])
+    if (map && pts.length) {
+      const c = zuWgs(pts.reduce((m, p) => m + p[0], 0) / pts.length, pts.reduce((m, p) => m + p[1], 0) / pts.length)
+      map.setView([c.lat, c.lon], Math.max(map.getZoom(), 20))
+    }
+    setMsg(`${k.titel}: Enden auf der Karte ziehen${pb ? ' (fangen an der AV-Bordkante)' : ''}.`, 'info')
+  }
+  const fgsSpeichern = (b: FgsBearb, teile: TeilHand[], breite: number, text: string) => {
+    const neu = fgsHandSetzen(undefined, { id: b.id, teile, ...(breite !== STREIFEN_BREITE_STANDARD_M ? { breite } : {}) })[0]
+    undoMerken('Fussgängerstreifen von Hand rückgängig')
+    setSections(prev => prev.map(s => (s.id === b.secId ? { ...s, fgsHand: fgsHandSetzen(s.fgsHand, neu) } : s)))
+    setFgsBearb({ ...b, teile: neu.teile, breite })
+    setMsg(text, 'ok')
+  }
+  const fgsEndeGezogen = (teil: number, ende: 0 | 1, lat: number, lon: number) => {
+    const b = fgsBearbRef.current
+    const t = b?.teile[teil]
+    if (!b || !t) return
+    const p = zuLv95(lat, lon), map = mapRef.current
+    let radius = 0
+    if (map && b.linien.length) {
+      const pt = map.latLngToContainerPoint([lat, lon]), q2 = map.containerPointToLatLng([pt.x + QS_FANG_PX, pt.y])
+      radius = Math.min(QS_FANG_MAX_M, abstand(p, zuLv95(q2.lat, q2.lng)))
+    }
+    const f = endeAmBordFangen(p, ende === 0 ? t.p1 : t.p0, b.linien, radius)
+    const neuT: TeilHand = ende === 0 ? { p0: f.p, p1: t.p1 } : { p0: t.p0, p1: f.p }
+    if (teilLaenge(neuT) < TEIL_HAND_MIN_M) { setFgsBearb({ ...b }); setMsg('Das Ende liegt zu nahe am anderen Ende des Teils: nicht übernommen.', 'info'); return }
+    fgsSpeichern(b, b.teile.map((x, i) => (i === teil ? neuT : x)), b.breite,
+      `${b.titel}, Teil ${teil + 1}: Ende ${f.bord ? 'an der AV-Bordkante gefangen (0,30 m davor)' : 'frei gesetzt (keine AV-Bordkante im Fangradius)'}, Länge ${numDE(teilLaenge(neuT), 2)} m. ${LAGE_VON_HAND}.`)
+  }
+  const fgsTeilen = (i: number) => {
+    const b = fgsBearbRef.current
+    const tt = b?.teile[i] ? teilTeilen(b.teile[i]) : null
+    if (!b || !tt) { setMsg('Der Teil ist zu kurz zum Teilen.', 'info'); return }
+    fgsSpeichern(b, [...b.teile.slice(0, i), ...tt, ...b.teile.slice(i + 1)], b.breite, `${b.titel}: Teil ${i + 1} geteilt (Lücke 2,00 m); die Enden an der Insel auf der Karte ziehen.`)
+  }
+  const fgsVerbinden = () => {
+    const b = fgsBearbRef.current
+    const t = b ? teileVerbinden(b.teile) : null
+    if (!b || !t) return
+    fgsSpeichern(b, [t], b.breite, `${b.titel}: Teile zu einem Streifen verbunden, Länge ${numDE(teilLaenge(t), 2)} m.`)
+  }
+  const fgsBreite = (v: number) => {
+    const b = fgsBearbRef.current
+    if (!b || !Number.isFinite(v) || v < STREIFEN_BREITE_MIN_M || v > STREIFEN_BREITE_MAX_M) return
+    fgsSpeichern(b, b.teile, v, `${b.titel}: Breite ${numDE(v, 2)} m.`)
+  }
+  const fgsZuruecksetzen = () => {
+    const b = fgsBearbRef.current
+    if (!b) return
+    undoMerken('Zurücksetzen des Fussgängerstreifens rückgängig')
+    setSections(prev => prev.map(s => {
+      if (s.id !== b.secId || !s.fgsHand?.some(h => h.id === b.id)) return s
+      const liste = fgsHandOhne(s.fgsHand, b.id)
+      const { fgsHand: _alt, ...rest } = s; void _alt
+      return liste ? { ...s, fgsHand: liste } : rest
+    }))
+    setFgsBearb(null)
+    setMsg(`${b.titel}: Lage von Hand gelöscht, der gerechnete Streifen gilt wieder.`, 'ok')
+  }
+  useEffect(() => {
+    if (!fgsBearb) return
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setFgsBearb(null) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [fgsBearb != null])   // eslint-disable-line react-hooks/exhaustive-deps
+  // Für die Karte: Teile und Fanglinien in WGS84; die Linien nur bis FGS_LINIEN_M um den Streifen (Anzeige; gefangen wird an allen)
+  const fgsAnzeige: FgsBearbeitungAnzeige | null = useMemo(() => {
+    if (!fgsBearb) return null
+    const pts = fgsBearb.teile.flatMap(t => [t.p0, t.p1])
+    const c: P = [pts.reduce((m, p) => m + p[0], 0) / pts.length, pts.reduce((m, p) => m + p[1], 0) / pts.length]
+    const w = (p: P) => zuWgs(p[0], p[1])
+    return { teile: fgsBearb.teile.map(t => [w(t.p0), w(t.p1)] as [{ lat: number; lon: number }, { lat: number; lon: number }]), breite: fgsBearb.breite,
+      linien: fgsBearb.linien.filter(l => l.some(p => abstand(p, c) <= FGS_LINIEN_M)).map(l => l.map(w)), onEnde: (i, e, lat, lon) => fgsEndeGezogenRef.current(i, e, lat, lon) }
+  }, [fgsBearb])
+  const fgsEndeGezogenRef = useRef(fgsEndeGezogen)
+  fgsEndeGezogenRef.current = fgsEndeGezogen
   // Für die Karte: Kanten nur bei neuem Ausschnitt umrechnen (viele tausend Strecken).
   // ── Querschnitt am Luftbild aufnehmen (querschnittAufnahme.ts, seit 20.10.2026) ──────────────────────────────
   // Quer über die Strasse von Rand B nach Rand A klicken; jedes Stück wird ein Teil (Art vorbelegt nach der AV).
-  // «Als heute» ersetzt die gemessene Ausgangslage (Section.querschnittHeute), «In die Planung» die Teile der Planung.
+  // «Als heute» ersetzt den Querschnitt von heute eines Segments (SegmentHand.querschnitt; seit 14.11.2026 nur noch je Segment),
+  // «In die Planung» die Teile der Planung.
   const [qsa, setQsa] = useState<QsAufnahme | null>(null)
   const qsaRef = useRef<QsAufnahme | null>(null)
   qsaRef.current = qsa
@@ -3747,14 +3142,23 @@ export default function App() {
   useEffect(() => {
     if (mobil && werkzeugOffen) leisteZiel?.closest('.vrc-panel')?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [mobil, werkzeugOffen, leisteZiel])
-  const qsStarten = async (secId: number) => {
+  // candId (seit 14.11.2026): Aufnahme für dieses Segment (Reiter «Bestand»); sonst ergibt es sich aus dem ersten Punkt
+  const qsStarten = async (secId: number, candId?: number) => {
     const map = mapRef.current, s = sections.find(x => x.id === secId)
     if (!map || !s) return
     setTeilModus(false); setMessung(null)
     abschnittInsBild(map, s)
     const idx = sections.findIndex(x => x.id === secId)
-    setQsa({ secId, titel: `Abschnitt ${idx + 1}`, achsen: avAchsen(s, true), flaechen: [], laden: true, lagen: [], klicks: [], arten: [],
-      haltestelle: s.oevAngebot !== 'keine', ziel: 'heute' })
+    // Segment aus der Station eines Punkts (seit 12.11.2026, Etappe E5): Bereiche der Segmente entlang der Achse des Abschnitts
+    const achsen = avAchsen(s, true)
+    const candById = new Map(candsRef.current.map(c => [c.id, c]))
+    const segs = (s.candIds ?? []).map(id => candById.get(id)).filter((c): c is Cand => !!c)
+      .map(c => ({ id: c.id, punkte: c.geom.map(p => zuLv95(p.lat, p.lon)) }))
+    const ab = achsen.length ? abwicklung(achsen) : null
+    const bereiche = ab ? segmentBereiche(ab, segs) : []
+    setQsa({ secId, titel: `Abschnitt ${idx + 1}`, achsen, flaechen: [], laden: true, lagen: [], klicks: [], arten: [],
+      haltestelle: s.oevAngebot !== 'keine', ziel: 'heute', ...(candId != null ? { candId } : {}),
+      ...(ab && bereiche.length ? { segmentVon: (p: P) => segmentAnStation(ab.station(p).s, bereiche) } : {}) })
     if (planAv?.secId !== secId) void planAvZeigen(secId)
     try {
       const { flaechen } = await avFuerAbschnitt(s)
@@ -3776,6 +3180,8 @@ export default function App() {
     const grenzen = q.grenzen ?? grenzenAufLinie(linie.c, linie.r, q.flaechen)
     const t = fangeLage(roh, grenzen, radius)
     if (q.lagen.some(x => Math.abs(x - t) < 0.02)) return
+    // erster Punkt: das Segment an dieser Stelle (seit 12.11.2026)
+    const candId = q.candId ?? q.segmentVon?.(p) ?? undefined
     const lagen = [...q.lagen]
     let k = lagen.findIndex(x => x > t)
     if (k < 0) k = lagen.length
@@ -3787,7 +3193,7 @@ export default function App() {
       else if (k === lagen.length - 1) arten.push(undefined)
       else arten.splice(k - 1, 1, arten[k - 1], undefined)
     }
-    setQsa({ ...q, linie, grenzen, lagen, arten, klicks: [...q.klicks, t] })
+    setQsa({ ...q, linie, grenzen, lagen, arten, klicks: [...q.klicks, t], ...(candId != null ? { candId } : {}) })
   }
   const qsKlickRef = useRef(qsKlick)
   qsKlickRef.current = qsKlick
@@ -3836,6 +3242,7 @@ export default function App() {
       })
       const stuecke = lagen.slice(1).map((t, i) => numDE(t - lagen[i], 2)).join(' · ')
       setQsa({ ...q2, linie, grenzen, lagen, arten, klicks: [...q2.klicks, ...lagen.filter(t => !q2.lagen.includes(t))], mkLaden: false,
+        ...(q2.candId == null && q2.segmentVon ? (c => (c != null ? { candId: c } : {}))(q2.segmentVon(linie.c)) : {}),
         mkText: mk.length ? `${mk.length} ${mk.length === 1 ? 'Linie' : 'Linien'} im Luftbild erkannt (gelesen: ${bildText}), Stücke ${stuecke} m. Bitte prüfen: Linien im Schatten oder unter Autos können fehlen, Pfeile, Flicke und Gleise falsch erkannt sein.`
           : `Keine Linien erkannt (Fahrbahn ${numDE(bis - von, 2)} m${zweit ? '; gelesen: Orthofoto Stadt Bern 2026 und SWISSIMAGE 2024' : `; gelesen: ${LUFTBILD_NAME[bild.quelle]}`}). Ohne Markierung, im Schatten oder verdeckt: Punkte bitte von Hand setzen.` })
     } catch (err) {
@@ -3848,7 +3255,7 @@ export default function App() {
     const t = q.klicks[q.klicks.length - 1], k = q.lagen.indexOf(t)
     const lagen = q.lagen.filter((_, i) => i !== k), arten = [...q.arten]
     if (k === 0) arten.shift(); else if (k === q.lagen.length - 1) arten.pop(); else arten.splice(k - 1, 2, arten[k - 1])
-    setQsa({ ...q, lagen, arten, klicks: q.klicks.slice(0, -1), ...(lagen.length ? {} : { linie: undefined, grenzen: undefined }) })
+    setQsa({ ...q, lagen, arten, klicks: q.klicks.slice(0, -1), ...(lagen.length ? {} : { linie: undefined, grenzen: undefined, candId: undefined }) })
   }
   // Art eines Stücks: gewählt, sonst nach der AV-Fläche unter seiner Mitte
   const qsArt = (q: QsAufnahme, i: number): QsArt => {
@@ -3862,28 +3269,33 @@ export default function App() {
     if (!q || q.lagen.length < 2) return
     const r = aufnahmeTeile(q.lagen, q.lagen.slice(1).map((_, i) => qsArt(q, i)))
     const nurGesamt = !r.teile.length && r.gesamt != null
+    // Heute je Segment (seit 12.11.2026, Etappe E5): in den Querschnitt des Segments am ersten Punkt bzw. des gewählten
+    // (SegmentHand.querschnitt); die gemessene Fahrbahn ist seine verfügbare Fahrbahn (Messung Bord–Bord). Seit 14.11.2026 nur noch
+    // je Segment (Entscheid 6); ohne Segment geht «heute» nicht. Nur das Gesamtmass: wie bisher am Abschnitt.
+    const z = q.candId != null && !nurGesamt ? segmentVorschau?.zeilen.find(x => x.c.id === q.candId) : undefined
+    if (ziel !== 'plan' && !nurGesamt && !z) { setQsa({ ...q, mkText: 'Für «heute» zuerst das Segment wählen (Auswahl oben) oder einen Punkt im Segment setzen.' }); return }
+    const nr = z ? segmentNummern.get(z.c.id) : undefined
+    if (z && ziel !== 'plan') segmentQuerschnittSetzen(z.c.id, { aWay: z.aWay, teile: r.teile, fahrbahn: r.fahrbahn, seitenraum: r.seitenraum, fahrbahnQuelle: 'gemessen' })
     setSections(prev => prev.map(s => {
       if (s.id !== q.secId) return s
+      if (z && ziel === 'heute') return s
       const neu: Section = { ...s }
-      const unveraendert = !!s.aufteilung && JSON.stringify(s.aufteilung) === JSON.stringify(startAufteilung(s, city, cityCfg.breiten))
-      if (ziel !== 'plan') {
-        if (nurGesamt) neu.gesamtbreite = r.gesamt   // nur das Mass: die Teile von heute bleiben, der Rest gilt ausserhalb
-        else {
-          neu.querschnittHeute = { teile: r.teile, fahrbahn: r.fahrbahn, seitenraum: r.seitenraum }
-          delete neu.gesamtbreite
-          if (r.fahrbahn > 0) { neu.fahrbahnbreite = r.fahrbahn; neu.quelle = { ...s.quelle, fahrbahnbreite: 'gemessen' } }
-        }
-      }
+      if (ziel !== 'plan' && nurGesamt) neu.gesamtbreite = r.gesamt   // nur das Mass: die Teile von heute bleiben, der Rest gilt ausserhalb
+      // Start (Musterquerschnitt) vor und nach der Messung; seit 14.11.2026 (K4, Entscheid 16) folgt ihm nur eine Planung im Zustand
+      // «start»; in die Planung gemessene Elemente machen sie zur Planung von Hand
+      const startVon = (x: Section) => musterStart(x, segmenteHeuteVon(x), city, cityCfg.breiten)
       if (ziel !== 'heute') {
-        const a0 = s.aufteilung ?? startAufteilung(neu, city, cityCfg.breiten)
+        const a0 = s.aufteilung ?? { ...startVon(neu), herkunft: 'start' as const }
         neu.aufteilung = nurGesamt
           ? { ...a0, seitenraum: Number.isFinite(a0.fahrbahn) ? Math.max(0, Math.round((r.gesamt! - a0.fahrbahn) * 100) / 100) : a0.seitenraum }
-          : { ...a0, fahrbahn: r.fahrbahn, teile: r.teile.map(t => ({ ...t })), seitenraum: r.seitenraum }
-      } else if (!s.aufteilung || unveraendert) neu.aufteilung = startAufteilung(neu, city, cityCfg.breiten)
+          : { ...a0, fahrbahn: r.fahrbahn, teile: r.teile.map(t => ({ ...t })), seitenraum: r.seitenraum, herkunft: 'hand' }
+      } else if (!s.aufteilung) neu.aufteilung = { ...startVon(neu), herkunft: 'start' }
+      else neu.aufteilung = planungNachBestand(s.aufteilung, startVon(s), () => startVon(neu))
       return neu
     }))
     setQsa(null)
-    const wohin = ziel === 'heute' ? 'als heute' : ziel === 'plan' ? 'in die Planung' : 'als heute und in die Planung'
+    const wohin = (ziel === 'heute' ? 'als heute' : ziel === 'plan' ? 'in die Planung' : 'als heute und in die Planung')
+      + (z && ziel !== 'plan' ? ` von Segment ${nr ?? ''}` : '')
     setMsg(nurGesamt
       ? `Ganzer Querschnitt ${numDE(r.gesamt!, 2)} m übernommen (${q.titel}, ${wohin}): die Breite ausserhalb der Fahrbahn ist der Rest bis dahin.`
       : `Querschnitt am Luftbild übernommen (${q.titel}, ${wohin}): ${r.teile.length} Elemente, Fahrbahn ${numDE(r.fahrbahn, 2)} m, `
@@ -3921,6 +3333,7 @@ export default function App() {
   const linieGeklickt = useCallback((id: number, lat: number, lon: number) => {
     if (qsaRef.current) qsKlickRef.current(lat, lon)         // Querschnitt am Luftbild: Klick gilt der Aufnahme
     else if (messungRef.current) messKlickRef.current(lat, lon)   // Breitenmessung: Klick gilt der Messung
+    else if (fgsBearbRef.current) return                          // Fussgängerstreifen in Bearbeitung: Linien nicht wählen
     else if (teilModusRef.current) void teilenRef.current(id, lat, lon)
     else toggleCand(id)
   }, [toggleCand])
@@ -3932,6 +3345,7 @@ export default function App() {
     if (qsaRef.current) { qsKlickRef.current(lat, lon); return }
     if (messung) { messKlick(lat, lon); return }
     if (teilModus) { setMsg('Teilen: bitte direkt auf die Linie tippen, die geteilt werden soll (Esc bricht ab).', 'info'); return }
+    if (fgsBearbRef.current) return               // Fussgängerstreifen in Bearbeitung: die Enden werden gezogen, nicht geklickt
     if (osmBusy) return                         // läuft schon eine Anfrage → Klick ignorieren (Rate-Limit schonen)
     const gen = datenlaufNeu({ behalten: true, uebernahmeAbwarten: true })
     setOsmBusy(true); setMsg('Suche Segment an der Klickstelle …')
@@ -3972,6 +3386,150 @@ export default function App() {
     setMsg('Letzte Aktion rückgängig gemacht.', 'ok')
   }
 
+  // Segmente prüfen (SegmentTabelle.tsx): die gewählten Segmente geordnet und die Abschnitte, die beim Übernehmen entstehen.
+  // Parallele Wege wie beim Übernehmen der Strasse zuordnen, sonst stünden sie als eigene Zeilen da.
+  const segmentVorschau = useMemo(() => {
+    if (!selCount) return null
+    const mit = mitParallelen(cands)
+    return { zeilen: ordneSegmente(mit), abschnitte: candsToSections(mit, city) }
+  }, [cands, city, selCount])   // eslint-disable-line react-hooks/exhaustive-deps
+  // Messen in ein Feld der Segmenttabelle (📏 am Feld): Abschnitt und Seite A/B des Segments bestimmen, dann das Mess-Werkzeug
+  const segmentMessen = (candId: number, way: 'rechts' | 'links', ziel: SegmentMessZiel) => {
+    const sec = sectionsRef.current.find(s => s.candIds?.includes(candId))
+    const z = segmentVorschau?.zeilen.find(x => x.c.id === candId)
+    if (!sec || !z) { setMsg('Messen: das Segment zuerst in die Strecke übernehmen.', 'info'); return }
+    // Trottoir und Insel misst man an den AV-Flächen: die Kartenebene «Amtliche Vermessung» einschalten (Nutzerwunsch 12.11.2026)
+    if (ziel !== 'breite') setEbeneEin(v => ({ id: 'av', n: v.n + 1 }))
+    messungStarten(sec.id, (z.aWay === way ? 'A' : 'B'), false, undefined, { candId, way, ziel, nr: segmentNummern.get(candId) })
+  }
+  const [ebeneEin, setEbeneEin] = useState<{ id: EbeneId; n: number; an?: boolean }>({ id: 'av', n: 0 })   // Anforderung an die Karte, eine Ebene ein- (bzw. mit an: false aus-) zuschalten (n zählt)
+  // Kartenebene «Bestand» folgt der Grundansicht (seit 13.11.2026): beim Wechsel nach «Bewerten» aus, nach «Planen» an. Nur als
+  // Vorgabe beim Umschalten (auch beim Laden eines Falls mit Planung); eine Wahl im Ebenen-Menü gilt danach weiter.
+  const ansichtVorher = useRef(planenAn)
+  useEffect(() => {
+    if (ansichtVorher.current === planenAn) return
+    ansichtVorher.current = planenAn
+    setEbeneEin(v => ({ id: 'bestand', n: v.n + 1, an: planenAn }))
+  }, [planenAn])
+  // Seite A je Segment in Way-Richtung (Karte: Beschriftung «A»/«B» neben dem Segment)
+  const segmentSeiteA = useMemo(() => new Map((segmentVorschau?.zeilen ?? []).map(z => [z.c.id, z.aWay === 'rechts'] as [number, boolean])), [segmentVorschau])
+  // Wert je Segment von Hand (SegmentTabelle). Ist das Segment schon in der Strecke, werden die Abschnitte sofort neu
+  // gebildet und die Eingaben der Abschnitte behalten (neubildung.ts); Eingaben, die dabei verloren gehen, meldet die App.
+  // meldung/undo (seit 14.11.2026): Text der Meldung und von «Rückgängig», etwa für den Querschnitt von heute des Segments
+  const segmentHandSetzen = (id: number, hand: SegmentHand | undefined, meldung = 'Segmentwert übernommen', undo = 'Segmentwert rückgängig') => {
+    const neueCands = candsRef.current.map(c => {
+      if (c.id !== id) return c
+      const { hand: _alt, ...rest } = c
+      return hand ? { ...rest, hand } : rest
+    })
+    if (!inStrecke.has(id)) { candsRef.current = neueCands; setCands(neueCands); return }
+    undoMerken(undo)
+    const r = abschnitteNeuBilden(sectionsRef.current, neueCands, city)
+    setCands(neueCands)
+    candsRef.current = neueCands
+    // Insel des Abschnitts mit den neuen Handwerten, wo die AV schon geladen ist
+    const mitInsel = r.sections.map(s => {
+      const fl = s.candIds?.length ? avCacheRef.current.get(s.candIds.join(',')) : undefined
+      return fl ? { ...s, mittelinsel: inselAbschnitt(s, fl) } : s
+    })
+    setSections(mitInsel.map(velostrasseNachfuehren))
+    const vorher = sectionsRef.current.filter(s => s.candIds?.length).length, nachher = r.sections.filter(s => s.candIds?.length).length
+    const zahl = vorher === nachher ? '' : ` → ${nachher === 1 ? 'ein Abschnitt' : `${nachher} Abschnitte`} statt ${vorher}`
+    setMsg(`${meldung}${zahl}. Eigene Eingaben der Abschnitte bleiben.`
+      + (r.verloren.length ? ` Verloren: Eingaben von ${r.verloren.map(v => `Abschnitt ${v.nr}`).join(', ')} (im Nachbarn aufgegangen; «Rückgängig» stellt sie wieder her).` : ''),
+      r.verloren.length ? 'info' : 'ok')
+  }
+
+  // ── Schritt 1 je Segment (seit 12.11.2026, Etappe E5; Umsetzungsplan Abschnitt 6) ──────────────────────────────────
+  // Querschnitt von heute je Segment für die Abschnitte im Reiter «Planen» (nur Abschnitte von der Karte): je Segment
+  // heuteJeSegment mit seiner AV. Schlüssel = Abschnitt; die Segmente in der Reihenfolge der candIds (= Nummern 1.1, 1.2 …).
+  // Seit 14.11.2026 auch für den Reiter «Bestand» (Liste «Querschnitt von heute je Segment», BestandQuerschnitt.tsx)
+  const segmenteHeuteVon = (s: Section): SegmentHeute[] => {
+    const ids = s.candIds ?? []
+    const zs = (segmentVorschau?.zeilen ?? []).filter(z => ids.includes(z.c.id)).sort((a, b) => ids.indexOf(a.c.id) - ids.indexOf(b.c.id))
+    return zs.map(z => ({ z, heute: heuteJeSegment(s, z, segmentAv.get(z.c.id), city, cityCfg.breiten), avGeladen: segmentAv.has(z.c.id) }))
+  }
+  const segmenteHeute = useMemo(() => {
+    const m = new Map<number, SegmentHeute[]>()
+    for (const s of sections) {
+      if (!s.candIds?.length || (!planTab.has(s.id) && !bestandTab.has(s.id))) continue
+      const sh = segmenteHeuteVon(s)
+      if (sh.length) m.set(s.id, sh)
+    }
+    return m
+  }, [sections, segmentVorschau, segmentAv, city, planTab, bestandTab])   // eslint-disable-line react-hooks/exhaustive-deps
+  // Start der Konzeptliste (seit 14.11.2026, Plan Ablauf Bestand/Planung K3, Entscheid 9): der Musterquerschnitt des Abschnitts
+  // (längstes Segment, musterStart), ohne Segmente die Ausgangslage aus den Eingaben
+  const planStartVon = (s: Section): Aufteilung => musterStart(s, segmenteHeute.get(s.id) ?? segmenteHeuteVon(s), city, cityCfg.breiten)
+  // Querschnitt von heute eines Segments (auch ausserhalb des Reiters, etwa für die Messleiste): Abschnitt und Zeile suchen
+  const segmentHeuteFuer = (candId: number): { sec: Section; h: SegmentHeute } | null => {
+    const sec = sectionsRef.current.find(s => s.candIds?.includes(candId))
+    const z = segmentVorschau?.zeilen.find(x => x.c.id === candId)
+    if (!sec || !z) return null
+    const h = segmenteHeute.get(sec.id)?.find(x => x.z.c.id === candId)
+    return { sec, h: h ?? { z, heute: heuteJeSegment(sec, z, segmentAv.get(candId), city, cityCfg.breiten), avGeladen: segmentAv.has(candId) } }
+  }
+  // Querschnitt von heute eines Segments setzen oder löschen (SegmentHand.querschnitt). aWay = die Way-Seite, die jetzt Seite A ist;
+  // querschnittInRichtungA dreht ihn, wenn sie sich später ändert (Seiten tauschen, Neubildung). Seit 14.11.2026 (Plan Ablauf
+  // Bestand/Planung K3a, Entscheid 4) über segmentHandSetzen: Form, Breite und Parkierung je Seite kommen aus dem Querschnitt, die
+  // Abschnitte werden darum neu gebildet und die Note folgt ihm (bis dahin nur die Kandidaten, ohne Neubildung).
+  const segmentQuerschnittSetzen = (candId: number, q: SegmentQuerschnitt | undefined) => {
+    const z = segmentVorschau?.zeilen.find(x => x.c.id === candId)
+    const c = candsRef.current.find(x => x.id === candId)
+    if ((q && !z) || !c) return
+    const { querschnitt: _q, ...h } = c.hand ?? {}
+    const hand: SegmentHand = q ? { ...h, querschnitt: { ...q, aWay: z!.aWay } } : h
+    segmentHandSetzen(candId, Object.keys(hand).length ? hand : undefined,
+      q ? `Querschnitt von heute von Segment ${segmentNummern.get(candId) ?? ''} übernommen` : `Querschnitt von heute von Segment ${segmentNummern.get(candId) ?? ''} wieder aus den Eingaben und der AV`,
+      'Querschnitt des Segments rückgängig')
+  }
+  // Elemente von heute eines Segments (Liste im Reiter «Bestand»): seit 14.11.2026 (Entscheid 15) bleibt die verfügbare Fahrbahn
+  // (die des Querschnitts von Hand, sonst die der AV des Segments bzw. der Median); Seitenraum = Summe der Elemente ausserhalb.
+  // Bis dahin wurde die Fahrbahn bei jeder Änderung auf die Summe der Elemente gesetzt, eine gemessene Breite ging verloren.
+  const segmentHeuteSetzen = (candId: number, teile: Teil[]) => {
+    const x = segmentHeuteFuer(candId)
+    if (x) segmentQuerschnittSetzen(candId, segmentQuerschnittAus(teile, x.h.z.aWay, x.h.heute.a0.fahrbahn, fahrbahnQuelleVon(x.h)))   // Herkunft der Breite bleibt
+  }
+  // Verfügbare Fahrbahn eines Segments: Feld bzw. «Fahrbahn = x m setzen» in der Liste und Messung «Fahrbahnbreite» (Bord–Bord); die
+  // Teile bleiben (ohne Querschnitt von Hand die von heute); die Fahrbahn des Abschnitts (Median) bleibt
+  // quelle: 'hand' für Feld und «Fahrbahn = x m setzen», 'gemessen' für die Messung Bord–Bord (seit 14.11.2026)
+  const segmentFahrbahnSetzen = (candId: number, m: number, quelle: 'hand' | 'gemessen' = 'hand') => {
+    const x = segmentHeuteFuer(candId)
+    if (!x) return
+    segmentQuerschnittSetzen(candId, segmentQuerschnittAus(x.h.heute.a0.teile, x.h.z.aWay, m, quelle))
+  }
+  // Kontext für eine Änderung der Werte von Hand eines Segments (querschnittHand.handSetzen): Stadt, Routentyp des Abschnitts, AV
+  const handKontext = (c: Cand): TabellenKontext => {
+    const sec = sectionsRef.current.find(s => s.candIds?.includes(c.id))
+    return { stadt: city, routentyp: sec?.routentyp || 'Velohauptroute', breiten: cityCfg.breiten, av: segmentAv.get(c.id), einbahn: !!c.einbahn }
+  }
+  // Element für Element am Luftbild in den Querschnitt von heute des Segments (Messung.segment.ziel 'querschnitt') oder, seit
+  // Etappe E8, in seine Planung von Hand (ziel 'plan' → Messung.segment.ziel 'plan', segmentPlanung[candId].aufteilung)
+  const segmentTeileMessen = (candId: number, teil?: { ziel: 'plan' | 'heute'; nr?: number }) => {
+    const x = segmentHeuteFuer(candId)
+    if (!x) { setMsg('Messen: das Segment zuerst in die Strecke übernehmen.', 'info'); return }
+    const plan = teil?.ziel === 'plan' && !!x.sec.segmentPlanung?.[candId]?.aufteilung
+    messungStarten(x.sec.id, 'A', true, { ziel: plan ? 'plan' : 'heute', nr: teil?.nr },
+      { candId, way: x.h.z.aWay, ziel: plan ? 'plan' : 'querschnitt', nr: segmentNummern.get(candId) })
+  }
+  // AV der Segmente in Schritt 1 (Zustand «AV des Segments noch nicht geladen»): wie beim Öffnen der Planung (planungStarten)
+  // die AV des offenen Abschnitts laden und zeigen; avFuerAbschnitt füllt dabei segmentAv. Je Abschnitt und Segmentfolge
+  // einmal (kurze Segmente haben auch nach dem Laden keine Fahrbahn; sonst liefe es im Kreis).
+  const segmentAvAngefordert = useRef(new Set<string>())
+  useEffect(() => {
+    if (!datenCfg.avKanton || planAvLaden != null) return
+    for (const s of sections) {
+      const ids = s.candIds ?? []
+      if (!ids.length || !planTab.has(s.id) || zuSec.has(s.id) || !s.aufteilung || s.heuteBestaetigt) continue
+      if (ids.every(id => segmentAv.has(id))) continue
+      const key = `${s.id}:${ids.join(',')}`
+      if (segmentAvAngefordert.current.has(key)) continue
+      segmentAvAngefordert.current.add(key)
+      void planAvZeigen(s.id)
+      break
+    }
+  }, [sections, planTab, zuSec, segmentAv, planAvLaden])   // eslint-disable-line react-hooks/exhaustive-deps
+
   // Auswahl in die Strecke übernehmen (ordnen + zusammenfassen).
   // Während einer laufenden Anreicherung gesperrt (Knopf unten): die Abschnitte entstehen aus
   // dem Stand der Kandidaten IM MOMENT der Übernahme und werden danach nicht nachgeführt — wer
@@ -3984,19 +3542,30 @@ export default function App() {
     const mit = mitParallelen(cands)
     const zu = mit.filter(c => !c.selected && cands.find(x => x.id === c.id)?.selected)
     setCands(mit)
-    const neu = candsToSections(mit, city).map(velostrasseNachfuehren)
+    // Geänderte Auswahl (seit 14.11.2026, Befund der Browserprüfung X8): die Abschnitte werden wie nach einer Änderung in der
+    // Segmenttabelle neu gebildet und behalten ihre Eingaben (neubildung.ts); ein dazugewähltes Segment bekommt die Eingaben des
+    // Abschnitts, in dem es aufgeht. Vorher baute der Knopf leere Abschnitte: an der Laubeggstrasse war Tempo 30 von Hand nach dem
+    // Dazuwählen des zweiten Ways wieder 50. Beim ersten Übernehmen (noch keine Abschnitte von der Karte) wie bisher.
+    const bisher = sectionsRef.current.some(s => s.candIds?.length)
+    const r = bisher ? abschnitteNeuBilden(sectionsRef.current, mit, city) : null
+    const gebildet = r ? r.sections.map(s => {
+      const fl = s.candIds?.length ? avCacheRef.current.get(s.candIds.join(',')) : undefined
+      return fl ? { ...s, mittelinsel: inselAbschnitt(s, fl) } : s
+    }) : candsToSections(mit, city)
+    const neu = gebildet.map(velostrasseNachfuehren)
     setSections(neu)
     velostrasseAvHolen(neu)
     setZuSec(new Set(neu.slice(1).map(s => s.id)))   // nur der erste Abschnitt offen (Akkordeon)
     // Im Planmodus bleiben (nach dem Übernehmen aus dem Hinweis der Planung landete man in
     // «Bewerten»): alle neuen Abschnitte auf den Reiter «Planen», im ersten die Planung anlegen (nach dem Rendern,
     // damit planungStarten die neuen Abschnitte sieht)
-    const planen = hauptAnsicht === 'planen' || planTab.size > 0
+    const planen = planenAn   // seit 13.11.2026 nach der Grundansicht
     setPlanTab(planen ? new Set(neu.map(s => s.id)) : new Set())
     if (planen) setTimeout(() => planungStarten(0), 0)
     setMsg(`${segmente(selCount - zu.length)} übernommen → geordnet und zusammengefasst. ` +
       (zu.length ? `${zu.length === 1 ? 'Ein paralleler Weg' : `${zu.length} parallele Wege`} (${zu.map(c => `OSM way ${c.wayId}`).join(', ')}) als Veloführung der Strasse daneben übernommen, nicht als eigener Abschnitt. ` : '') +
-      'Herkunft je Feld am Chip (amtlich/OSM); leere Felder bitte ergänzen.', 'ok')
+      (r ? 'Eigene Eingaben der Abschnitte bleiben.' + (r.verloren.length ? ` Verloren: Eingaben von ${r.verloren.map(v => `Abschnitt ${v.nr}`).join(', ')} (Segmente abgewählt oder im Nachbarn aufgegangen; «Rückgängig» stellt sie wieder her).` : '')
+        : 'Herkunft je Feld am Chip (amtlich/OSM); leere Felder bitte ergänzen.'), r?.verloren.length ? 'info' : 'ok')
   }
 
   // Feldänderungen und Quellenwahl gehen durch dieselbe reine Funktion; leere Zahlenwerte tragen keine manuelle Herkunft.
@@ -4052,16 +3621,20 @@ export default function App() {
     const s = sectionsRef.current[idx]
     if (!s || !cityCfg.aufteilung) return
     if (!s.aufteilung) {
-      update(s.id, { aufteilung: startAufteilung(s, city, cityCfg.breiten) })
+      update(s.id, { aufteilung: { ...planStartVon(s), herkunft: 'start' } })   // seit 14.11.2026 der Musterquerschnitt (längstes Segment), Zustand «start»
       if (datenCfg.avKanton && s.candIds?.length) void planAvZeigen(s.id)
     }
     setPlanTab(p => new Set([...p, s.id]))
     zumAbschnitt(idx)
   }
-  const hauptAnsichtSetzen = (t: 'bewerten' | 'planen') => {
-    setHauptAnsicht(t)
+  // Grundansicht umschalten (seit 13.11.2026): merken, Berichtwahl zu; «Planen» wie bisher alle Abschnitte auf den Reiter
+  // «Planen» und die Planung beim massgebenden beginnen, «Bewerten» ohne Reiter (planTab/bestandTab leer). Die Planung bleibt.
+  const ansichtSetzen = (t: Ansicht) => {
+    setAnsicht(t)
+    ansichtMerken(t)
     setBerichtWahl(false)
     setPlanTab(t === 'planen' ? new Set(sections.map(s => s.id)) : new Set())
+    setBestandTab(new Set())
     if (t === 'planen' && sections.length > 0) planungStarten(worstIdx >= 0 ? worstIdx : 0)
   }
   // «Bericht / PDF»: der Bericht zeigt eine Planung. Mit genau einer öffnet er sie, sonst klappt darunter eine Wahl
@@ -4156,6 +3729,33 @@ export default function App() {
         .catch(() => { nachgeladenRef.current.delete(`wartehallen|${alle}`); setMsg('Kartenebenen: Wartehallen nicht erreichbar.', 'info') })
         .finally(() => zaehlen('wartehallen', -1))
     }
+    // OSM-Bestand (Knoten, FGS, LSA, Haltestellen) für alle Karten-Abschnitte, EINE Abfrage; je Abschnitt ausgewertet und auf die Karte
+    // (Ebene «Bestand») gelegt, damit die Objekte gleich nach dem Übernehmen zu sehen sind
+    if (alle && !nachgeladenRef.current.has(`bestand|${alle}`)) {
+      nachgeladenRef.current.add(`bestand|${alle}`)
+      const offen = mitAchse.filter(s => !bestandOsmRef.current.has(s.candIds!.join(',')))
+      if (offen.length) {
+        const segs = offen.flatMap(s => (s.candIds ?? []).map(id => candsRef.current.find(c => c.id === id)).filter((c): c is Cand => !!c))
+        ladeBestandOsm(segs.flatMap(c => c.geom)).then(roh => { for (const s of offen) bestandOsmUebernehmen(s, roh) })
+          .catch(() => { nachgeladenRef.current.delete(`bestand|${alle}`) })
+      }
+    }
+    // Lichtsignale (OSM) für die übernommenen Segmente, EINE Abfrage; jeder Punkt zum nächsten Segment (bis 15 m)
+    if (alle && !nachgeladenRef.current.has(`lsa|${alle}`)) {
+      nachgeladenRef.current.add(`lsa|${alle}`)
+      const segs = mitAchse.flatMap(s => (s.candIds ?? []).map(id => candsRef.current.find(c => c.id === id)).filter((c): c is Cand => !!c))
+      ladeLichtsignale(segs.flatMap(c => c.geom)).then(pk => setSegmentLsa(prev => {
+        const m = new Map(prev)
+        for (const c of segs) m.set(c.id, { n: 0, fussgaenger: 0 })
+        // Ein Punkt am Stoss zweier Segmente (Knoten, bis 5 m von beiden) zählt für beide; sonst das nächste Segment bis 15 m
+        for (const p of pk) {
+          const dist = segs.map(c => ({ c, d: distPointToLineM({ lat: p.lat, lon: p.lon }, c.geom) }))
+          const nah = dist.filter(x => x.d <= 5), best = nah.length ? nah : dist.filter(x => x.d < 15).sort((a, b) => a.d - b.d).slice(0, 1)
+          for (const { c } of best) { const e = m.get(c.id)!; m.set(c.id, { n: e.n + 1, fussgaenger: e.fussgaenger + (p.fussgaenger ? 1 : 0) }) }
+        }
+        return m
+      })).catch(() => { nachgeladenRef.current.delete(`lsa|${alle}`) })
+    }
     // Amtliche Vermessung je Abschnitt (avFuerAbschnitt: dieselben Kacheln und derselbe Zwischenspeicher wie Messen und Planung,
     // sammelt die Flächen für die Kartenebene), nacheinander; zu lange Abschnitte (über 6 Kacheln) bleiben aus
     if (datenCfg.avKanton) {
@@ -4170,7 +3770,7 @@ export default function App() {
             if(s.quelle.fahrbahnbreite==='av'||s.trottoirQuelle==='av'){
               const hsi=hatHaltestelle(s) ? await haltestelleninselMitOsm(s,avAchsen(s,true),av.flaechen,bordkanten(av.flaechen)) : null
               if(generation!==datenGeneration())break
-              const fb=avBreiteErmitteln(av.achsen,av.flaechen,hsi),tr=s.trottoirQuelle==='av'?trottoirbreiten(avAchsen(s,true),av.flaechen,bordkanten(av.flaechen)):null
+              const fb=avBreiteErmitteln(avAchsen(s,true),av.flaechen,hsi,inselAbschnitt(s,av.flaechen)),tr=s.trottoirQuelle==='av'?trottoirbreitenAv(avAchsen(s,true),av.flaechen,bordkanten(av.flaechen)):null
               setSections(prev=>prev.map(x=>x.id!==s.id?x:{...avNachladenUebernehmen(x,fb,city,velostrasseNachfuehren),
                 ...(tr&&x.trottoirQuelle==='av'?{trottoir:{...x.trottoir,a:tr.rechts??NaN,b:tr.links??NaN}}:{})
               }))
@@ -4242,11 +3842,77 @@ export default function App() {
   }, [cands, candIdsKey])
   // Cand-IDs des gehoverten Abschnitts → Karten-Highlight (useMemo: stabile Set-Referenz;
   // gleiche Schlüssel-Logik wie markers, siehe oben).
-  const highlightIds = useMemo(() => hoverSec != null
-    ? new Set(sections.find(s => s.id === hoverSec)?.candIds ?? [])
+  const highlightIds = useMemo(() => hoverCand != null ? new Set([hoverCand])
+    : hoverSec != null ? new Set(sections.find(s => s.id === hoverSec)?.candIds ?? [])
     : undefined,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hoverSec, candIdsKey])
+    [hoverSec, hoverCand, candIdsKey])
+  // Trenngrund je Abschnitt (strecke.ts, trenngrundVon): warum er nicht zum Abschnitt davor gehört; ein Schnitt aus
+  // «Segment teilen» ist an den Kandidaten erkennbar (Teil desselben Ways am Ende des vorigen und am Anfang dieses Abschnitts)
+  const trenngruende = useMemo(() => {
+    const candById = new Map(cands.map(c => [c.id, c]))
+    return sections.map((s, i) => {
+      if (i === 0) return undefined
+      const v = sections[i - 1]
+      const a = candById.get(v.candIds?.[v.candIds.length - 1] ?? NaN), b = candById.get(s.candIds?.[0] ?? NaN)
+      const schnitt = !!a?.teil && !!b?.teil && a.wayId === b.wayId
+      return trenngrundVon(v, s, city, schnitt)
+    })
+  }, [sections, cands, city])
+  // Segment → Nummer des Abschnitts (Karte: Tooltip und Segmentgrenzen)
+  const abschnittVon = useMemo(() => new Map(sections.flatMap((s, i) => (s.candIds ?? []).map(id => [id, i + 1] as [number, number]))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candIdsKey])
+  // Segmentnummer «Abschnitt.Segment» in Streckenrichtung (seit 12.11.2026): auf der Karte, in der Segmenttabelle und im Plan dieselbe
+  // Querstrassen an den Segmentenden (Spalte «von – bis» der Segmenttabelle, seit 12.11.2026): der nächste OSM-Knoten des Bestands
+  // (bestandOsm.ts, Strassenknoten mit Armen) bis 25 m vom Segmentende; «von» ist das Ende mit der kleineren Stationierung
+  const segmentGrenzen = useMemo(() => {
+    const m = new Map<number, SegmentGrenze>()
+    for (const s of sections) {
+      const osm = bestandOsmRef.current.get((s.candIds ?? []).join(','))
+      if (!osm?.knoten.length) continue
+      const achsen = avAchsen(s, true)
+      if (!achsen.length) continue
+      const ab = abwicklung(achsen)
+      // Knoten zum näheren Ende; der Name ohne die eigene Strasse (nur die Querstrassen)
+      const name = (p: P, anderes: P, eigen: string) => {
+        let best = '', bd = 25
+        for (const k of osm.knoten) {
+          const d = Math.hypot(k.p[0] - p[0], k.p[1] - p[1])
+          if (d < bd && k.name && d <= Math.hypot(k.p[0] - anderes[0], k.p[1] - anderes[1])) { bd = d; best = k.name }
+        }
+        const quer = best.split(' / ').filter(n => n && n !== eigen).join(' / ')
+        return quer || (best ? 'Knoten' : undefined)
+      }
+      for (const id of s.candIds ?? []) {
+        const c = cands.find(x => x.id === id)
+        if (!c || c.geom.length < 2) continue
+        const enden = [c.geom[0], c.geom[c.geom.length - 1]].map(g => { const p = zuLv95(g.lat, g.lon); return { p, s: ab.station(p).s } }).sort((x, y) => x.s - y.s)
+        m.set(id, { vonName: name(enden[0].p, enden[1].p, c.name), bisName: name(enden[1].p, enden[0].p, c.name) })
+      }
+    }
+    return m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sections, cands, bestandOsmStand])
+  const segmentNummern = useMemo(() => new Map(sections.flatMap((s, i) => (s.candIds ?? []).map((id, j) => [id, `${i + 1}.${j + 1}`] as [number, string]))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candIdsKey])
+  // Mittelinseln aus der AV je Segment auf die Karte (Ebene «Bestand», Klasse insel): «1.2 I1» = Segment 1.2, erste Insel in
+  // Streckenrichtung; dieselbe Kennung steht in der Tabelle und im Plan (Nutzerwunsch 12.11.2026)
+  useEffect(() => {
+    const neu: EbenenObjekt[] = []
+    for (const [id, w] of segmentAv) {
+      const nr = segmentNummern.get(id)
+      if (!nr || !w.inseln?.length) continue
+      w.inseln.forEach((i, k) => neu.push({ id: `insel:${id}:${k}`, punkt: zuWgs(i.c[0], i.c[1]), klasse: 'insel', wert: `${nr} I${k + 1}`,
+        text: `Mittelinsel I${k + 1} von Segment ${nr} (AV): ${numDE(i.breite, 2)} m breit, ${i.laenge} m lang${i.grenze ? ', über der Segmentgrenze' : ''}` }))
+    }
+    setEbenen(prev => {
+      const alt = (prev.bestand ?? []).filter(o => !o.id.startsWith('insel:'))
+      if (!neu.length && alt.length === (prev.bestand ?? []).length) return prev
+      return ebenenMischen(prev, { bestand: [...alt, ...neu] })
+    })
+  }, [segmentAv, segmentNummern])
 
   return (
     <AttribContext.Provider value={datenCfg.attribution}>
@@ -4286,13 +3952,14 @@ export default function App() {
       {/* Hauptfunktionen (seit 22.10.2026): Bewerten | Planen und Bericht / PDF. Ersetzt den Schalter
           «Anzeige: Schulnote | Erfüllungsgrad»; der Erfüllungsgrad steht seither überall vorne, die Note dahinter. */}
       <div className="vrc-haupt">
-          {cityCfg.aufteilung && <div className="vrc-haupt-wahl" role="group" aria-label="Hauptfunktion">
-            <button type="button" aria-pressed={hauptAnsicht === 'bewerten'} onClick={() => hauptAnsichtSetzen('bewerten')}
-                    title="Alle Abschnitte mit Eingaben und Beurteilung zeigen">
+          {/* seit 13.11.2026 zwei Grundansichten; der Knopf «Bestand» ist der Reiter «Bestand» je Abschnitt in «Planen» */}
+          {cityCfg.aufteilung && <div className="vrc-haupt-wahl" role="group" aria-label="Grundansicht">
+            <button type="button" aria-pressed={!planenAn} onClick={() => ansichtSetzen('bewerten')}
+                    title="Nur bewerten: Eingaben und Noten, die kurze Segmenttabelle; Bestand und Planung bleiben im Fall erhalten">
               Bewerten
             </button>
-            <button type="button" aria-pressed={hauptAnsicht === 'planen'} onClick={() => hauptAnsichtSetzen('planen')}
-                    title="Den Querschnitt neu aufteilen und prüfen; beginnt beim massgebenden Abschnitt">
+            <button type="button" aria-pressed={planenAn} onClick={() => ansichtSetzen('planen')}
+                    title="Planen: je Abschnitt die Reiter Bestand, Bewerten und Planen; beginnt beim massgebenden Abschnitt">
               Planen
             </button>
           </div>}
@@ -4300,34 +3967,52 @@ export default function App() {
                   title="Fall-Datei öffnen; die Quellen werden dabei neu abgerufen">Fall laden</button>
           <button type="button" className="vrc-haupt-bericht" onClick={fallSpeichern} disabled={osmBusy}
                   title="Alle Abschnitte mit Eingaben und Planung als Fall-Datei sichern">Fall speichern</button>
-          {cityCfg.aufteilung && <button type="button" className="vrc-haupt-bericht" aria-expanded={mitPlanung.length === 1 ? undefined : berichtWahl}
-                  onClick={() => (mitPlanung.length === 1 ? berichtOeffnen(mitPlanung[0].s.id) : setBerichtWahl(w => !w))}
-                  title="Bericht einer Planung als Druckansicht; als PDF über den Druckdialog des Browsers">
+          {/* «Bericht / PDF» in beiden Ansichten (seit 13.11.2026 abends; Nutzer in «Bewerten»: «wo kann ich nun den Bericht inkl. Plan
+              erstellen? ich finde keinen Button mehr»): die Wahl bietet den Planungsbericht (mit den drei Plänen) und den Bericht der
+              Bestandesaufnahme mit dem Bestandesplan; mit genau einer Planung in «Planen» öffnet der Knopf diese direkt */}
+          {cityCfg.aufteilung && <button type="button" className="vrc-haupt-bericht" aria-expanded={mitPlanung.length === 1 && planenAn ? undefined : berichtWahl}
+                  onClick={() => (mitPlanung.length === 1 && planenAn ? berichtOeffnen(mitPlanung[0].s.id) : setBerichtWahl(w => !w))}
+                  title="Bericht als Druckansicht: Planung mit den drei Plänen oder Bestandesaufnahme mit Bestandesplan; als PDF über den Druckdialog des Browsers">
             Bericht / PDF
           </button>}
       </div>
-      {berichtWahl && (
+      {berichtWahl && cityCfg.aufteilung && (() => {
+        const vonKarte = sections.map((s, i) => ({ s, i })).filter(x => x.s.candIds?.length)
+        const bestandBerichtOeffnen = (s: Section) => {
+          setBerichtWahl(false)
+          if (!bestandDaten.get(s.id)) { void bestandLaden(s.id); setMsg('Der Bestand wird geladen (amtliche Vermessung, Parkfelder, OpenStreetMap); der Bericht öffnet sich danach.', 'info') }
+          setBestandBericht({ secId: s.id, luftbild: false, modus: 'bestand' })
+        }
+        return (
         <div style={{ marginBottom: 14, padding: '10px 14px', borderRadius: 10, background: '#f0fdfa', border: '1px solid #99f6e4', fontSize: 14 }}>
+          <div><b>Planungsbericht</b> · Querschnitt heute und geplant, Prüfung der Masse, Beurteilung vorher und nachher, die drei Pläne (Bestand, Planung, Änderungen).</div>
           {mitPlanung.length === 0 ? (
             <>
-              <div>
-                Der Bericht zeigt eine Planung: den Querschnitt heute und geplant, die Prüfung der Masse und die Beurteilung
-                vorher und nachher. Noch hat kein Abschnitt eine Planung.
-              </div>
+              <div style={{ color: 'var(--text-muted-strong)' }}>Noch hat kein Abschnitt eine Planung.</div>
               {sections.length > 0 && (
-                <button type="button" onClick={() => hauptAnsichtSetzen('planen')}
-                        style={{ marginTop: 8, border: 'none', background: 'var(--accent)', color: '#fff', borderRadius: 8,
+                <button type="button" onClick={() => { setBerichtWahl(false); ansichtSetzen('planen') }}
+                        style={{ marginTop: 6, border: 'none', background: 'var(--accent)', color: '#fff', borderRadius: 8,
                                  padding: '7px 12px', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>
                   Planung für Abschnitt {(worstIdx >= 0 ? worstIdx : 0) + 1} beginnen
                 </button>
               )}
             </>
           ) : (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              {mitPlanung.map(({ s, i }) => (
+                <button key={s.id} type="button" onClick={() => berichtOeffnen(s.id)}
+                        style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}>
+                  Abschnitt {i + 1}{s.label ? ` · ${s.label}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          {vonKarte.length > 0 && (
             <>
-              <div>Bericht für:</div>
+              <div style={{ marginTop: 10 }}><b>Bericht Bestandesaufnahme</b> · Werte je Segment, Objekte und der Bestandesplan als Rollenblatt (ohne Planung).</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                {mitPlanung.map(({ s, i }) => (
-                  <button key={s.id} type="button" onClick={() => berichtOeffnen(s.id)}
+                {vonKarte.map(({ s, i }) => (
+                  <button key={s.id} type="button" onClick={() => bestandBerichtOeffnen(s)}
                           style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}>
                     Abschnitt {i + 1}{s.label ? ` · ${s.label}` : ''}
                   </button>
@@ -4336,7 +4021,8 @@ export default function App() {
             </>
           )}
         </div>
-      )}
+        )
+      })()}
       {/* Sticky Ergebnis-Leiste: Strecken-Beurteilung jederzeit sichtbar. Klick springt zum massgebenden
           bzw. ersten unvollständigen Abschnitt. Seit 22.10.2026 die einzige Strecken-Anzeige: «Abschnitte» klappt die
           Beurteilung jedes Abschnitts auf (vorher ein zweiter Strecken-Kasten über der Abschnittsliste), und mit einer
@@ -4366,7 +4052,7 @@ export default function App() {
               <span className="nur-mobil">{streckeNote != null ? `· Abschnitt ${worstIdx + 1}` : `· ${offen} von ${ergebnisse.length} offen`}</span>
             </span>
           </button>
-          {streckePlanNote != null && (
+          {planenAn && streckePlanNote != null && (
             <span className="vrc-strecke-plan" style={{ fontSize: 14 }} title="Strecke mit der Planung">
               → <span className="nur-desktop">mit der Planung: </span><strong><Beurteilung note={streckePlanNote} /></strong>
             </span>
@@ -4383,16 +4069,28 @@ export default function App() {
         {streckeAuf && sections.length > 1 && (
           <div style={{ padding: '0 16px 10px', fontSize: 12 }}>
             <div style={{ opacity: 0.95 }}>Die Strecke ist so gut wie ihr schlechtester Abschnitt. Ein Klick öffnet den Abschnitt.</div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-              {ergebnisse.map((e, i) => (
-                <button key={sections[i].id} type="button" onClick={() => { setStreckeAuf(false); zumAbschnitt(i) }}
-                        style={{ border: '1px solid rgba(255,255,255,0.7)', borderRadius: 6, padding: '2px 8px', fontSize: 12,
-                                 fontWeight: 700, cursor: 'pointer',
-                                 background: e.note != null ? noteColor(e.note).bg : '#ffedd5',
-                                 color: e.note != null ? noteColor(e.note).fg : '#9a3412' }}>
-                  {i + 1} · {e.note != null ? <Beurteilung note={e.note} /> : 'Eingabe nötig'}
-                </button>
-              ))}
+            {/* Je Abschnitt eine Zeile mit seinen OSM-Segmenten in Streckenrichtung (seit 11.11.2026): nach dem Übernehmen war
+                nicht mehr zu sehen, welche Segmente in welchem Abschnitt gelandet sind und warum dort eine Grenze liegt */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 10px', marginTop: 6, alignItems: 'start' }}>
+              {ergebnisse.map((e, i) => {
+                const s = sections[i], ways = (s.candIds ?? []).map(id => cands.find(c => c.id === id)).filter((c): c is Cand => !!c)
+                return (<Fragment key={s.id}>
+                  <button type="button" onClick={() => { setStreckeAuf(false); zumAbschnitt(i) }}
+                          style={{ border: '1px solid rgba(255,255,255,0.7)', borderRadius: 6, padding: '2px 8px', fontSize: 12,
+                                   fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
+                                   background: e.note != null ? noteColor(e.note).bg : '#ffedd5',
+                                   color: e.note != null ? noteColor(e.note).fg : '#9a3412' }}>
+                    {i + 1} · {e.note != null ? <Beurteilung note={e.note} /> : 'Eingabe nötig'}
+                  </button>
+                  <span style={{ opacity: 0.95, lineHeight: '22px', display: 'flex', flexWrap: 'wrap', columnGap: 8, minWidth: 0 }} onMouseLeave={() => setHoverCand(null)}>
+                    {ways.length ? ways.map((c, k) => (
+                      <span key={c.id} onMouseEnter={() => setHoverCand(c.id)} style={{ whiteSpace: 'nowrap' }}>
+                        way {c.wayId}{c.teil ? ` (Teil ${c.teil.nr}/${c.teil.anzahl})` : ''} {Math.round(c.len)} m{k < ways.length - 1 ? <span> · </span> : ''}
+                      </span>)) : 'von Hand angelegt'}
+                    {trenngruende[i] && <span style={{ opacity: 0.8 }}>— neuer Abschnitt: {trenngruende[i]}</span>}
+                  </span>
+                </Fragment>)
+              })}
             </div>
           </div>
         )}
@@ -4433,12 +4131,12 @@ export default function App() {
           <div className="vrc-karte">
             <VeloMap fokus={fokusRef.current} ring={ringAn ? UEBERGABE?.ort ?? null : null} cands={cands} onLineClick={linieGeklickt} onMapClick={klickHinzufuegen}
                      onReady={m => { mapRef.current = m }}
-                     markers={markers} highlightIds={highlightIds} ebenen={kartenEbenen} stadt={gebiet}
+                     markers={markers} highlightIds={highlightIds} abschnitte={abschnittVon} nummern={segmentNummern} seiteA={segmentSeiteA} ebeneEin={ebeneEin} bestandVorgabe={planenAn} ebenen={kartenEbenen} stadt={gebiet}
                      nachladen={{ moeglich: sections.some(s => s.candIds?.length), laufend }}
                      onAvAusschnitt={(b: AvBox) => avAusschnittRef.current?.wunsch(b)} avRunde={avRunde} avZuGross={avZuGross}
-                     ebenenKlick={!messung && !teilModus && qsa == null}
+                     ebenenKlick={!messung && !teilModus && qsa == null && !fgsBearb}
                      attribution={datenCfg.attribution} center={datenCfg.center} fitKey={fitKey} obsStand={datenCfg.obsStand}
-                     teilModus={teilModus} orthofoto={messAktiv || planAv != null || qsa != null} bern2026={gebiet === 'bern'} routennetz={datenCfg.routennetz ?? null} messung={messAnzeige ?? qsAnzeige} av={planAvWgs} formen={formen}
+                     teilModus={teilModus} orthofoto={messAktiv || planAv != null || qsa != null || fgsBearb != null} fgsBearbeitung={fgsAnzeige} bern2026={gebiet === 'bern'} routennetz={datenCfg.routennetz ?? null} messung={messAnzeige ?? qsAnzeige} av={planAvWgs} formen={formen}
                      onMeldung={(t, art) => setMsg(t, art)} onMarkerClick={markerKlick} />
             {/* Kartenhöhe (nur Mobile, index.css .vrc-karte-hoehe): 30 → 45 → 70 % der Fensterhöhe */}
             <button type="button" className="vrc-karte-hoehe" onClick={karteStufeWeiter}
@@ -4447,7 +4145,7 @@ export default function App() {
               {karteStufe === 70 ? '▴' : '▾'}
             </button>
             {/* Kartenkopf: Stadt und Strassensuche (während einer Messung steht dort deren Werkzeugleiste) */}
-            {!messung && !qsa && (
+            {!messung && !qsa && !fgsBearb && (
               <div className="vrc-kartenkopf">
                 <select value={gebiet} onChange={e => wechsleGebiet(e.target.value as Suchgebiet)} aria-label="Ort für die Strassensuche"
                         disabled={osmBusy}   // Stadtwechsel während einer laufenden Ladung sperren (Race-Schutz)
@@ -4459,8 +4157,77 @@ export default function App() {
                                onLaden={name => void ladeStrasse(name)} />
               </div>
             )}
+            {/* Haltestellenmarkierung messen (seit 14.11.2026, Plan Ablauf Bestand/Planung K5): Anfang und Ende anklicken, je an der
+                AV-Bordkante gefangen oder am Klickpunkt; Seite, Stationen und Länge wie im Plan */}
+            {messung?.halt && (() => {
+              const h = messung.halt, v = haltMessungVorschau(messung)
+              const kante1 = h.kante[0] ? 'an der AV-Kante' : 'ohne AV-Kante'
+              const ohneAvText = h.ohneAv ? 'Für diese Stadt gibt es keine amtliche Vermessung: die Punkte bleiben am Klickpunkt («ohne AV-Kante»).'
+                : messung.fehler ? 'Keine Bordkanten der amtlichen Vermessung (nicht erreichbar oder hier keine Strassenfläche): die Punkte bleiben am Klickpunkt («ohne AV-Kante»).' : null
+              const status = messung.punkte.length === 0 ? (messung.laden ? 'Lade Bordsteinkanten … (Klicks gehen schon, dann ohne Fangen.) Anfang der Markierung anklicken.' : 'Anfang der Markierung anklicken.')
+                : messung.punkte.length === 1 ? `Anfang gesetzt (${kante1}); jetzt das Ende anklicken.`
+                : v ? `Seite ${v.lage.seite.toUpperCase()} · Station ${numDE(v.lage.s0, 1)}–${numDE(v.lage.s1, 1)} m · Länge ${numDE(v.lage.laenge, 2)} m${ohneKanteText(v.m) ? ` · ${ohneKanteText(v.m)}` : ''}`
+                : `Länge ${numDE(messung.ergebnis?.breite ?? NaN, 2)} m`
+              const andereSeite = v && h.seite && v.lage.seite !== h.seite.toLowerCase()
+              const geht = messung.punkte.length === 2
+              return (
+                <Kartenleiste ziel={mobil ? leisteZiel : null} titel={`📏 Haltestellenmarkierung messen · ${messung.titel}`}
+                              onSchliessen={() => setMessung(null)} quelle={avQuelle(cfgFuer(sections.find(s => s.id === messung.secId)).avKanton ?? 'Schweiz')}>
+                  <div>Weit hineinzoomen und Anfang und Ende der Markierung (Zickzacklinie bzw. Haltekante) anklicken. Nahe einer orangen
+                    Bordkante (AV) sitzt der Punkt auf ihr, sonst bleibt er am Klickpunkt. Ein dritter Klick beginnt neu.</div>
+                  {ohneAvText && <div style={{ marginTop: 6, color: '#92400e' }}>{ohneAvText}</div>}
+                  <div className="vrc-halt-mess-status" style={{ marginTop: 6, fontWeight: 600, color: 'var(--text-strong)' }}>{status}</div>
+                  {andereSeite && <div style={{ marginTop: 4, color: '#92400e' }}>Die Punkte liegen auf Seite {v!.lage.seite.toUpperCase()}, gewählt war Seite {h.seite}; gespeichert wird die Seite aus der Lage zur Achse.</div>}
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    <button type="button" onClick={haltMessungUebernehmen} disabled={!geht}
+                            style={{ border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 600,
+                                     background: geht ? 'var(--accent)' : 'var(--text-faint)', color: '#fff', cursor: geht ? 'pointer' : 'default' }}>
+                      {h.ersetzt ? 'Messung ersetzen' : 'Markierung übernehmen'}
+                    </button>
+                  </div>
+                </Kartenleiste>
+              )
+            })()}
+            {/* Fussgängerstreifen bearbeiten (seit 14.11.2026, Plan AV-Geometrie A5): Enden auf der Karte ziehen, Breite, Teilen, Verbinden,
+                zurücksetzen; jede Änderung gilt sofort */}
+            {fgsBearb && (() => {
+              const b = fgsBearb, idx = sections.findIndex(s => s.id === b.secId)
+              const knopf = (aktiv = true): React.CSSProperties => ({ border: '1px solid var(--accent)', background: '#fff', color: aktiv ? 'var(--accent)' : 'var(--text-faint)',
+                borderRadius: 8, padding: '3px 9px', fontSize: 12, fontWeight: 600, cursor: aktiv ? 'pointer' : 'default' })
+              const vonHand = !!sections[idx]?.fgsHand?.some(h => h.id === b.id)
+              return (
+                <Kartenleiste ziel={mobil ? leisteZiel : null} titel={`Fussgängerstreifen bearbeiten · ${b.titel}${idx >= 0 ? ` (Abschnitt ${idx + 1})` : ''}`}
+                              onSchliessen={() => setFgsBearb(null)} quelle={avQuelle(cfgFuer(sections[idx]).avKanton ?? 'Schweiz')}>
+                  <div>Die Enden der Teilstreifen (weisse Punkte) auf dem Luftbild ziehen. Nahe einer orangen Bordkante (AV) sitzt das Ende 0,30 m vor
+                    ihr, in der gezogenen Richtung (ein schräger Streifen bleibt schräg); sonst bleibt es, wo es losgelassen wird. Jede Änderung gilt
+                    sofort in allen Plänen, im Profil am FGS und im Bericht («{LAGE_VON_HAND}»).</div>
+                  {!b.linien.length && <div style={{ marginTop: 6, color: '#92400e' }}>Ohne Bordkanten der amtlichen Vermessung (Bestand ohne Lage der AV): die Enden bleiben, wo sie losgelassen werden.</div>}
+                  <div style={{ marginTop: 6, display: 'grid', gap: 4 }}>
+                    {b.teile.map((t, i) => (
+                      <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600 }}>Teil {i + 1}: {numDE(teilLaenge(t), 2)} m</span>
+                        <button type="button" onClick={() => fgsTeilen(i)} style={knopf()} title="An der Mitte in zwei Teile teilen (Lücke 2,00 m für eine Insel); danach die Enden an die Insel ziehen">teilen</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
+                    <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>Breite
+                      <input key={`${b.id}-${b.breite}`} type="number" min={STREIFEN_BREITE_MIN_M} max={STREIFEN_BREITE_MAX_M} step={0.1} defaultValue={b.breite}
+                             aria-label="Breite des Fussgängerstreifens entlang der Fahrbahn [m]" style={{ width: 70 }}
+                             onBlur={e => fgsBreite(Number(e.currentTarget.value))} onKeyDown={e => { if (e.key === 'Enter') fgsBreite(Number(e.currentTarget.value)) }} /> m
+                    </label>
+                    {b.teile.length > 1 && <button type="button" onClick={fgsVerbinden} style={knopf()} title="Alle Teile zu einem Streifen vom ersten Anfang bis zum letzten Ende">Teile verbinden</button>}
+                    <button type="button" onClick={fgsZuruecksetzen} disabled={!vonHand} style={knopf(vonHand)}
+                            title="Angabe von Hand löschen: der gerechnete Streifen gilt wieder">zurücksetzen</button>
+                    <button type="button" onClick={() => setFgsBearb(null)}
+                            style={{ border: 'none', borderRadius: 8, padding: '5px 12px', fontSize: 13, fontWeight: 600, background: 'var(--accent)', color: '#fff', cursor: 'pointer' }}>fertig</button>
+                  </div>
+                  <div style={{ marginTop: 4, color: 'var(--text-muted)' }}>{vonHand ? LAGE_VON_HAND : 'Noch wie gerechnet (am AV-Bord)'}.</div>
+                </Kartenleiste>
+              )
+            })()}
             {/* Breitenmessung: Werkzeugleiste auf der Karte (klickbar, liegt über dem Kartenrand). */}
-            {messung && (
+            {messung && !messung.halt && (
               <Kartenleiste ziel={mobil ? leisteZiel : null} titel={`📏 ${messung.plan ? 'Element für Element messen' : 'Breite messen'} · ${messung.titel}`}
                             onSchliessen={() => setMessung(null)} quelle={avQuelle(cfgFuer(sections.find(s=>s.id===(messung?.secId??qsa?.secId))).avKanton??'Schweiz')}>
                 <div role="group" aria-label="Messart"
@@ -4491,7 +4258,16 @@ export default function App() {
                 </div>
                 {messung.plan ? (() => {
                   const sec = sections.find(s => s.id === messung.secId)
-                  const teile = (messung.ziel === 'heute' ? (sec?.querschnittHeute?.teile ?? (sec ? startAufteilung(sec, city, cityCfg.breiten).teile : [])) : sec?.aufteilung?.teile) ?? []
+                  // in den Querschnitt eines Segments (seit 12.11.2026): dessen Elemente von heute
+                  const segQ = messung.ziel === 'heute' && messung.segment?.ziel === 'querschnitt' ? segmentHeuteFuer(messung.segment.candId) : null
+                  // in die Planung eines Segments von Hand (seit E8): deren Elemente; Ziel umschaltbar, solange es sie gibt
+                  const segMit = messung.segment?.ziel === 'querschnitt' || messung.segment?.ziel === 'plan' ? messung.segment : null
+                  const segPlan = segMit ? sec?.segmentPlanung?.[segMit.candId]?.aufteilung : undefined
+                  const teile = (segQ ? segQ.h.heute.a0.teile
+                    : messung.ziel !== 'heute' && messung.segment?.ziel === 'plan' ? segPlan?.teile
+                    : messung.ziel === 'heute' ? [] : sec?.aufteilung?.teile) ?? []
+                  const zielWahl = (z: 'plan' | 'heute') => setMessung({ ...messung, ziel: z, teilNr: 0,
+                    ...(segMit ? { segment: { ...segMit, ziel: z === 'plan' && segPlan ? 'plan' as const : 'querschnitt' as const } } : {}) })
                   return (
                     // Zeilen als Raster «Beschriftung · Auswahl · Knopf» mit minmax(0, 1fr): die Auswahl schrumpft unter ihre
                     // Textbreite («Haltestelle: Wartebereich …» machte die Zeile breiter als die Leiste,
@@ -4500,8 +4276,9 @@ export default function App() {
                       <div role="group" aria-label="Ziel" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span>Ziel:</span>
                         <span style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
-                          {([['plan', 'Planung'], ['heute', 'Heute (Ausgangslage)']] as const).map(([z, label]) => (
-                            <button key={z} type="button" aria-pressed={(messung.ziel ?? 'plan') === z} onClick={() => setMessung({ ...messung, ziel: z, teilNr: 0 })}
+                          {/* «Heute» nur je Segment (seit 14.11.2026, Entscheid 6) */}
+                          {([['plan', segMit && segPlan ? `Planung (Segment ${segMit.nr ?? ''})` : 'Planung'], ...(segMit ? [['heute', `Heute (Segment ${segMit.nr ?? ''})`]] as const : [])] as const).map(([z, label]) => (
+                            <button key={z} type="button" aria-pressed={(messung.ziel ?? 'plan') === z} onClick={() => zielWahl(z)}
                                     style={{ border: 'none', borderRadius: 0, padding: '4px 9px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
                                              background: (messung.ziel ?? 'plan') === z ? 'var(--accent)' : '#fff', color: (messung.ziel ?? 'plan') === z ? '#fff' : 'var(--text)' }}>
                               {label}
@@ -4648,6 +4425,23 @@ export default function App() {
                     ))}
                   </span>
                 </div>
+                {/* Heute je Segment (seit 12.11.2026, Etappe E5): für welches Segment «als heute» gilt; seit 14.11.2026 wählbar (vorbelegt aus
+                    dem Reiter «Bestand» bzw. dem ersten Punkt), «für den ganzen Abschnitt» entfällt (Entscheid 6) */}
+                {qsa.ziel !== 'plan' && (() => {
+                  const ids = sections.find(x => x.id === qsa.secId)?.candIds ?? []
+                  if (!ids.length) return null
+                  return (
+                    <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+                      <span>Heute für:</span>
+                      <select value={qsa.candId ?? ''} aria-label="Querschnitt von heute für Segment" style={{ ...selectStyle, flex: '0 1 200px', minWidth: 0 }}
+                              onChange={e => setQsa({ ...qsa, candId: e.target.value === '' ? undefined : Number(e.target.value) })}>
+                        {qsa.candId == null && <option value="">aus dem ersten Punkt</option>}
+                        {ids.map(id => <option key={id} value={id}>Segment {segmentNummern.get(id) ?? id}</option>)}
+                      </select>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Die übrigen Segmente bleiben.</span>
+                    </label>
+                  )
+                })()}
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                   <button type="button" disabled={qsa.lagen.length < 2} onClick={() => qsUebernehmen(qsa.ziel)}
                           style={{ border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 600,
@@ -4723,6 +4517,17 @@ export default function App() {
               </button>
             )}
           </div>
+          {/* «Segmente prüfen» nur in der Ansicht «Planen» (seit 13.11.2026; Nutzer: in Bewerten verwirrt die Tabelle, weil ihre Werte vor
+              dem Übernehmen in den Abschnitten noch fehlen); in Bewerten steht je Abschnitt die Klappe «Segmente (n)». Der Knopf unter
+              der Tabelle übernimmt mit den korrigierten Werten, derselbe Schritt wie «… in Strecke übernehmen» in der Werkzeugleiste */}
+          {segmentVorschau && !osmBusy && planenAn && (
+            <SegmentTabelle zeilen={segmentVorschau.zeilen} abschnitte={segmentVorschau.abschnitte} city={city}
+                            onHand={segmentHandSetzen} onHover={setHoverCand} aufgeklappt={!auswahlUebernommen} av={segmentAv}
+                            umfang="alle"
+                            lsa={segmentLsa} nummern={segmentNummern}
+                            onMessen={datenCfg.avKanton ? segmentMessen : undefined} grenzen={segmentGrenzen}
+                            uebernehmen={auswahlUebernommen ? undefined : { text: `Mit diesen Werten in Strecke übernehmen (${segmente(selCount)})`, title: uebernehmenTitel, onClick: uebernehmen }} />
+          )}
           {/* Teil-Modus: eigene Anleitung. Die drei Schritte zum Aufbau der Strecke standen bis
               16.10.2026 immer hier; sie stehen in «So funktioniert's». */}
           {teilModus && (
@@ -4750,13 +4555,41 @@ export default function App() {
           ...(mitAv && planAv!.park.length && cfgFuer(s).parkierung ? [`Parkfelder: ${PARK_QUELLE[cfgFuer(s).parkierung!]}`] : []),
           ...(s.aufteilung.fussnetzQuelle === 'geoportal' ? [`Fussverkehrsnetz: ${s.datenOrt?.stadt === 'basel' ? FUSSNETZ_BASEL : FUSSNETZ_GEOPORTAL}`] : []),
         ]
+        // Planung je Segment (Etappe E7): Querschnitt von heute je Segment (segmenteHeute, ausserhalb des Reiters «Planen» hier
+        // gerechnet), darauf dieselbe Rechnung wie der Kasten «Planung je Segment» (segmentBerichtDaten); Pläne aus dem Bestand
+        const ids = s.candIds ?? []
+        const zs = (segmentVorschau?.zeilen ?? []).filter(z => ids.includes(z.c.id)).sort((x, y) => ids.indexOf(x.c.id) - ids.indexOf(y.c.id))
+        const sh = segmenteHeute.get(s.id) ?? segmenteHeuteVon(s)
+        const bd = bestandDaten.get(s.id)
+        const bestand = bd && !bd.fehler && bd.schluessel === ids.join(',') ? bd : undefined
+        const planHeute = bestand ? planDatenVon(s, bestand, zs, segmentAv, segmentNummern, city) : undefined
+        const planPlanung = bestand ? planDatenVon(s, bestand, zs, segmentAv, segmentNummern, city, 'planung') : undefined
+        const planAenderung = bestand ? planDatenVon(s, bestand, zs, segmentAv, segmentNummern, city, 'aenderung') : undefined   // seit 13.11.2026, Plan «Drei Pläne», P5
+        const segmente = segmentBerichtDaten(s, sh, city, cityCfg.breiten, segmentNummern, planHeute?.segmente)
         return <Bericht section={{ ...s, aufteilung: s.aufteilung }} nr={i + 1} heute={ergebnisse[i]} city={city} breiten={cityCfg.breiten}
+                        segmente={segmente} plan={planHeute} planPlanung={planPlanung} planAenderung={planAenderung} planLaedt={!!ids.length && !bestand && !bd?.fehler}
+                        massstab={massstab} massstabPlan={massstabPlan} luftbildQuelle={s.datenOrt?.stadt === 'bern' ? 'bern2026' : 'swissimage'}
                         stadtName={cityCfg.label} rA={rA} rB={rB} achsen={avAchsen(s, true)}
                         routenLabel={Object.fromEntries((cityCfg.routenOptions ?? []).map(o => [o.value, o.label]))}
                         av={mitAv ? planAv!.flaechen : []} park={mitAv ? planAv!.park : []} quellen={quellen} avKanton={datenCfg.avKanton ? cfgFuer(s).avKanton ?? 'Schweiz' : undefined}
                         schliessen={berichtSchliessen} />
       })()}
 
+      {/* Bericht «Bestandesaufnahme» (BestandBericht.tsx) */}
+      {bestandBericht && (() => {
+        const i = sections.findIndex(x => x.id === bestandBericht.secId), s = sections[i]
+        const b = s ? bestandDaten.get(s.id) : undefined
+        if (!s || !b || b.fehler) return null
+        const zeilen = (segmentVorschau?.zeilen ?? []).filter(z => s.candIds?.includes(z.c.id))
+        const quellen = [`Abschnittsdaten: ${cfgFuer(s).attribution}`, ...(datenCfg.avKanton ? [`Bodenbedeckung: ${avQuelle(cfgFuer(s).avKanton ?? 'Schweiz')}`] : []),
+          ...(cfgFuer(s).parkierung ? [`Parkfelder: ${PARK_QUELLE[cfgFuer(s).parkierung!] ?? ''}`] : []), 'Fussgängerstreifen, Knoten, Lichtsignale, Haltestellen: OpenStreetMap (ODbL)']
+        // seit 13.11.2026 (Plan «Drei Pläne», P5): die Plandaten im gewünschten Modus (Bestand, Planung oder Änderungen), ein Plan je Blatt
+        const modus = bestandBericht.modus ?? 'bestand'
+        return <BestandBericht daten={planDatenVon(s, b, zeilen, segmentAv, segmentNummern, city, modus)} modus={modus} zeilen={zeilen} lsa={segmentLsa} nr={i + 1}
+                               titel={s.label ?? `Abschnitt ${i + 1}`} stadtName={cityCfg.label} massstab={modus === 'bestand' ? massstab : massstabPlan}
+                               luftbildQuelle={s.datenOrt?.stadt === 'bern' ? 'bern2026' : 'swissimage'} luftbildAn={bestandBericht.luftbild}
+                               quellen={quellen} schliessen={bestandBerichtSchliessen} />
+      })()}
       {/* Abschnitte: Überschrift mit dem Knopf für alle Fahrbahnbreiten (seit 22.10.2026; vorher je Abschnitt) */}
       {/* über der Abschnittsliste, damit die Links zu den anderen Rechnern gefunden werden */}
       <AndereRechner abschnitte={markers.map(m => ({ nr: m.num, ort: { lat: m.lat, lon: m.lon } }))} />
@@ -4769,9 +4602,9 @@ export default function App() {
             <span style={{ flex: 1 }} />
             {ohne.length > 0 && (
               <button type="button" disabled={fbLaden != null} onClick={() => void fahrbahnbreitenAlle(ohne.map(s => s.id))}
-                      title="Fahrbahnbreite von Bordstein zu Bordstein aus der amtlichen Vermessung, für alle Abschnitte ohne Breite"
+                      title="Fahrbahnbreite von Bordstein zu Bordstein aus der amtlichen Vermessung, für alle Abschnitte, die noch keine haben. Die Breite zählt für die Planung, nicht für die Abschnittsbildung."
                       style={{ ...kleinKnopfStyle, borderColor: 'var(--accent)', color: 'var(--accent)' }}>
-                {fbLaden != null ? 'Ermittle …' : `Fahrbahnbreiten aus AV (${ohne.length} ${ohne.length === 1 ? 'Abschnitt' : 'Abschnitte'})`}
+                {fbLaden != null ? 'Ermittle …' : `Fahrbahnbreiten aus AV holen (${ohne.length === 1 ? '1 Abschnitt' : `${ohne.length} Abschnitte`} ohne Breite)`}
               </button>
             )}
           </div>
@@ -4813,7 +4646,11 @@ export default function App() {
             fbLaden={fbLaden === s.id}
             onBericht={() => setBerichtSec(s.id)}
             zu={zuSec.has(s.id)} onKlappen={() => klappen(s.id)}
-            tab={planTab.has(s.id) ? 'planen' : 'bewerten'} onTab={t => tabSetzen(s.id, t)}
+            ansicht={planenAn ? 'planen' : 'bewerten'}
+            tab={!planenAn ? 'bewerten' : bestandTab.has(s.id) ? 'bestand' : planTab.has(s.id) ? 'planen' : 'bewerten'} onTab={t => tabSetzen(s.id, t)}
+            bestand={(b => (b && b.schluessel === (s.candIds ?? []).join(',') ? b : undefined))(bestandDaten.get(s.id))} onBestandLaden={() => void bestandLaden(s.id)}
+            onBestandBericht={(luftbild, modus) => setBestandBericht({ secId: s.id, luftbild, modus })}
+            massstab={massstab} onMassstab={setMassstab} massstabPlan={massstabPlan} onMassstabPlan={setMassstabPlan}
             av={datenCfg.avKanton && s.candIds?.length ? {
               gezeigt: planAv?.secId === s.id, laden: planAvLaden === s.id, park: planAv?.secId === s.id && planAv.park.length > 0,
               zeigen: () => void planAvZeigen(s.id), ausblenden: () => setPlanAv(p => (p?.secId === s.id ? null : p)), markierungLaden: mkLaden === s.id,
@@ -4821,11 +4658,23 @@ export default function App() {
             onRemove={() => remove(s.id)}
             canRemove={sections.length > 1}
             onHover={h => setHoverSec(h ? s.id : null)}
+            onHoverSegment={setHoverCand} trenngrund={trenngruende[i]}
+            segmentZeilen={segmentVorschau?.zeilen.filter(z => s.candIds?.includes(z.c.id))} alleAbschnitte={sections} onSegmentHand={segmentHandSetzen} segmentAv={segmentAv}
+            segmentLsa={segmentLsa} segmentNummern={segmentNummern}
+            onSegmentMessen={datenCfg.avKanton ? segmentMessen : undefined} segmentGrenzen={segmentGrenzen}
             breitenQuelle={ist => breitenQuelleFuer(ist, s.routentyp)}
             city={city}
             ort={markers.find(m => m.num === i + 1)}
             laengeM={(s.candIds ?? []).reduce((m, id) => m + (cands.find(c => c.id === id)?.len ?? 0), 0) || undefined}
             onQuerschnitt={datenCfg.avKanton && s.candIds?.length ? () => void qsStarten(s.id) : undefined}
+            segmenteHeute={segmenteHeute.get(s.id)} onSegmentHeute={segmentHeuteSetzen} onSegmentFahrbahn={segmentFahrbahnSetzen}
+            onSegmentQuerschnittVerwerfen={candId => segmentQuerschnittSetzen(candId, undefined)}
+            onSegmentTeileMessen={datenCfg.avKanton ? segmentTeileMessen : undefined}
+            onQuerschnittSegment={datenCfg.avKanton && s.candIds?.length ? candId => void qsStarten(s.id, candId) : undefined}
+            onHaltMessen={s.candIds?.length ? opts => haltMessungStarten(s.id, opts) : undefined} onHaltLoeschen={id => haltMessungLoeschen(s.id, id)}
+            onFgs={k => fgsBearbeiten(s.id, k)}
+            planStart={() => planStartVon(s)}
+            onUndoMerken={undoMerken}
           /></AvContext.Provider></AttribContext.Provider>
         </div>
       ))}

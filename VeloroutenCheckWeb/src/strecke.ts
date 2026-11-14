@@ -6,17 +6,18 @@
 import {
   fuehrungsart, brauchtDtvTempo, GEGENVERKEHR_FORMEN,
   type Fuehrungsart, type IstFuehrungsform, type Routentyp, type ParkenRechts,
-  type OevAngebot, type Haltestellentyp, type Stadt, type Strassentyp,
+  type OevAngebot, type Haltestellentyp, type Stadt, type Strassentyp, formAnzeige,
 } from './fuehrungsform'
 import type { Cand } from './VeloMap'
 import type { OevInfo } from './bern'
-import type { Aufteilung, FussNetz, Markierung } from './aufteilung'
+import type { Aufteilung, FussNetz, Markierung, Teil } from './aufteilung'
 import { mergeObs, type ObsStats } from './obs'
 import { peilung, type LL } from './geo'
 import { PARK_SCHWELLE } from './parkierung'
 import type { Mittelinsel, ParkTiefe, Zweiradfeld } from './breitenmessung'
 import type { Steigung } from './steigung'
 import type { TempoRegime, ZrwAusloeser } from './baselStandard'
+import { handWirksam } from './querschnittHand'
 
 // ── Abschnitt: Eingabezustand ────────────────────────────────────────────────
 // Herkunft eines Feldwerts: amtlich (Geodaten Stadt Bern) > OSM > manuell.
@@ -121,9 +122,17 @@ export interface Section extends Seite {
   // Haltestellenbereich (nur Bern, seit 20.10.2026): Die Haltestelle prägt den Abschnitt; die Note kommt allein aus ihr
   haltestellenbereich?: boolean
   haltestellenbereichNein?: boolean   // Vorschlag der App abgelehnt (nicht erneut zeigen)
-  // Querschnitt von heute, von Hand am Luftbild aufgenommen (querschnittAufnahme.ts, seit 20.10.2026): ersetzt die
-  // gemessene Ausgangslage der Planung
-  querschnittHeute?: { teile: Aufteilung['teile']; fahrbahn: number; seitenraum: number }
+  // Querschnitt von heute: seit 14.11.2026 (Plan Ablauf Bestand/Planung K3, Entscheid 6) nur noch je Segment
+  // (SegmentHand.querschnitt). Das frühere Feld des Abschnitts (querschnittHeute) entfällt ohne Übernahme; fallLesen verwirft es.
+  // querschnittHand: der Querschnitt von Hand eines Segments in der Section DIESES Segments (segmentplanung.heuteJeSegment), damit
+  // Ausgangslage, Markierung und Vorschlag ihn als aufgenommen erkennen (Insel als Element, keine Luftbild-Breiten). Nie am Abschnitt
+  // gesetzt und nicht in der Fall-Datei.
+  querschnittHand?: { teile: Aufteilung['teile']; fahrbahn: number; seitenraum: number }
+  // Planung je Segment (Umsetzungsplan Abschnittsplanung 4.2, seit 12.11.2026): gespeichert wird nur die Wahl des Nutzers,
+  // alles andere wird aus dem Konzept (= aufteilung) gerechnet. Schlüssel = Cand.id; Orientierung wie `aufteilung` (von Rand B
+  // nach Rand A), darum spiegelt tauscheSeiten sie mit. variante = Text der gewählten Variante aus dem Katalog des Segments;
+  // aufteilung = von Hand geänderte Planung dieses Segments.
+  segmentPlanung?: Record<number, { variante?: string; aufteilung?: Aufteilung }>
   gesamtbreite?: number   // Ganzer Querschnitt, am Luftbild gemessen [m] (seit 21.10.2026): verfügbare Breite heute
   // Haltestelleninsel aus der AV (breitenmessung.ts haltestelleninsel, seit 21.10.2026): Seite, Insel (Wartebereich), Streifen
   // dahinter (Veloumfahrung bzw. Fahrspur), Fahrbahn bis zum Bord gegenüber, Trottoir hinter dem Streifen [m]
@@ -131,6 +140,15 @@ export interface Section extends Seite {
     wartehalle?: 'insel' | 'hinten' | 'keine'
     perron?: boolean }   // Perron als Trottoirfläche zwischen zwei Strassen (Helvetiaplatz): die Strasse dahinter gehört nicht zum Abschnitt
   hsTypAngenommen?: { a?: boolean; b?: boolean }   // Haltestellentyp aus der AV vorbelegt (zu bestätigen)
+  // Haltestellenmarkierungen, im Luftbild gemessen (seit 14.11.2026, Plan Ablauf Bestand/Planung K5, Entscheid 8; haltestelleGemessen.ts):
+  // je Markierung Anfang a und Ende b in LV95 und ob der Punkt an der AV-Bordkante gefangen wurde. Seite und Stationen ergeben sich aus der
+  // Lage zur Achse, darum spiegelt tauscheSeiten sie nicht. Mehrere je Seite, auch über eine Segmentgrenze; die Neubildung verteilt sie
+  // nach ihrer Mitte (neubildung.ts)
+  haltestellenGemessen?: import('./haltestelleGemessen').HaltestelleGemessen[]
+  // Fussgängerstreifen von Hand (seit 14.11.2026, Plan AV-Geometrie A5; fgsHand.ts, kartenbaustein/streifenHand.ts): je FGS des Bestands
+  // (Kennung des OSM-Knotens, «w» und Weg ohne Knoten) die Teilstreifen mit ihren Enden in LV95 und die Breite. Sie gehen in allen drei
+  // Plänen, im Profil am FGS und im Bericht dem gerechneten Streifen vor; die Neubildung verteilt sie nach ihrer Mitte (neubildung.ts)
+  fgsHand?: import('./kartenbaustein/streifenHand').StreifenVonHand[]
   radwegSeparat?: { a: boolean; b: boolean }   // OSM: Radweg als eigener Weg neben der Strasse (cycleway:*=separate), Hinweis
   parallelWeg?: { a?: number; b?: number }     // OSM-Way des parallelen Wegs, der die Seite bildet (parallelwege.ts)
   oevGegen?: boolean      // Einbahn, Bus bzw. Tram auch in der Gegenrichtung (OSM oneway:bus/psv/tram=no; seit 21.10.2026)
@@ -141,8 +159,14 @@ export interface Section extends Seite {
   // Zahl zu ihren Fahrbahnelementen passt (mitMarkierung). stuecke: Zahl der Stücke je Querschnitt (Hinweis bei Abweichung)
   // alle: Stücke je Querschnitt; die Ausgangslage nimmt die Querschnitte, deren Zahl zu ihren Elementen passt (Kirchenfeldstrasse:
   // einer mit fünf Stücken, zwei mit vier, weil eine Linie im Schatten liegt)
-  markierung?: { breiten: number[]; querschnitte: number; stuecke: number[]; alle?: number[][]; luftbild?: 'swissimage' | 'bern2026' | 'beide' }   // luftbild: gelesenes Bild (seit 27.10.2026)
+  // stationen (seit 12.11.2026, E8b): Station je Eintrag in alle entlang der Achse des Abschnitts (markierungImBereich: je
+  // Segment nur die eigenen Querschnitte); fehlt in Fall-Dateien vor dem 12.11.2026, dann gilt der Median des Abschnitts
+  markierung?: { breiten: number[]; querschnitte: number; stuecke: number[]; alle?: number[][]; stationen?: number[]; luftbild?: 'swissimage' | 'bern2026' | 'beide' }   // luftbild: gelesenes Bild (seit 27.10.2026)
   heuteBestaetigt?: boolean   // Schritt 1 der Planung erledigt: der Querschnitt von heute ist geprüft (seit 25.10.2026)
+  // Fingerabdruck des Bestands je Segment bei «Heute stimmt» (seit 14.11.2026, Plan Ablauf Bestand/Planung K3b, Entscheid 14):
+  // Schlüssel = Cand.id, Wert = segmentplanung.heuteFingerabdruck. Weicht der Bestand später ab, bleibt die Bestätigung; «Planen»
+  // nennt die geänderten Segmente und bietet «Heute stimmt» erneut an
+  heuteStand?: Record<string, string>
   // Fahrspuren je Seite aus OSM (lanes, turn:lanes; seit 20.10.2026): je Spur der Pfeil, von links nach rechts in
   // Fahrtrichtung der Seite; auf der Einbahn nur a
   spuren?: { a: Markierung[]; b: Markierung[]; busA?: number; busB?: number }   // busA/B: Busspuren der Seite (OSM lanes:bus)
@@ -204,6 +228,17 @@ export function bewerteteSeiten(s: Section): { seite: 'A' | 'B'; felder: Seite }
   return s.richtung === 'beide' && s.gegen ? [a, { seite: 'B' as const, felder: waehle(s.gegen) }] : [a]
 }
 
+// Teil-Liste in die andere Richtung lesen (seit 12.11.2026): Reihenfolge umkehren und die Fahrtrichtung jedes Teils tauschen
+// (A ↔ B, «beide» bleibt). Ohne den Tausch zeigte die Skizze nach «Seiten tauschen» die Fahrzeuge in der falschen Richtung.
+export function teileUmkehren(teile: Teil[]): Teil[] {
+  return [...teile].reverse().map(t => t.richtung === 'A' || t.richtung === 'B' ? { ...t, richtung: t.richtung === 'A' ? 'B' : 'A' } : t)
+}
+// Querschnitt von heute eines Segments (SegmentHand.querschnitt) in Richtung der jetzigen Seite A (seit 12.11.2026): er ist in
+// Richtung der Seite A zur Zeit der Aufnahme gespeichert; ist heute die andere Way-Seite Seite A, wird er umgekehrt.
+export function querschnittInRichtungA<Q extends { aWay: WaySeite; teile: Teil[] }>(q: Q, aWayJetzt: WaySeite): Q {
+  return q.aWay === aWayJetzt ? q : { ...q, aWay: aWayJetzt, teile: teileUmkehren(q.teile) }
+}
+
 // Seiten tauschen: B wird A und umgekehrt — samt Herkunft, Fahrtrichtung und Karten-Pfeil.
 // So lässt sich bei «nur eine Seite» die Gegenrichtung bewerten.
 export function tauscheSeiten(s: Section): Section {
@@ -225,7 +260,10 @@ export function tauscheSeiten(s: Section): Section {
   if (s.peilungA != null) neu.peilungA = (s.peilungA + 180) % 360
   if (s.luftbild) neu.luftbild = { a: s.luftbild.b, b: s.luftbild.a }
   // Die Aufteilung ist von links (Rand B) nach rechts (Rand A) geordnet: mit den Seiten spiegeln.
-  if (s.aufteilung) neu.aufteilung = { ...s.aufteilung, teile: [...s.aufteilung.teile].reverse() }
+  // Beim Umkehren tauscht auch die Fahrtrichtung jedes Teils (A ↔ B; seit 12.11.2026, vorher blieb sie stehen)
+  if (s.aufteilung) neu.aufteilung = { ...s.aufteilung, teile: teileUmkehren(s.aufteilung.teile) }
+  if (s.segmentPlanung) neu.segmentPlanung = Object.fromEntries(Object.entries(s.segmentPlanung).map(([id, w]) =>
+    [id, w.aufteilung ? { ...w, aufteilung: { ...w.aufteilung, teile: teileUmkehren(w.aufteilung.teile) } } : w]))
   if (s.trottoir) {
     const { parkA, parkB, gruenA, gruenB, wegA, wegB } = s.trottoir
     neu.trottoir = { a: s.trottoir.b, b: s.trottoir.a, ...(parkB ? { parkA: true } : {}), ...(parkA ? { parkB: true } : {}),
@@ -240,7 +278,6 @@ export function tauscheSeiten(s: Section): Section {
   if (s.mittelstreifen) neu.mittelstreifen = { ...s.mittelstreifen, seite: s.mittelstreifen.seite === 'a' ? 'b' : 'a' }
   if (s.haltestelleninsel) neu.haltestelleninsel = { ...s.haltestelleninsel, seite: s.haltestelleninsel.seite === 'a' ? 'b' : 'a' }
   if (s.hsTypAngenommen) neu.hsTypAngenommen = { a: s.hsTypAngenommen.b, b: s.hsTypAngenommen.a }
-  if (s.querschnittHeute) neu.querschnittHeute = { ...s.querschnittHeute, teile: [...s.querschnittHeute.teile].reverse() }
   if (s.markierung) neu.markierung = { ...s.markierung, breiten: [...s.markierung.breiten].reverse(), ...(s.markierung.alle ? { alle: s.markierung.alle.map(e => [...e].reverse()) } : {}) }
   if (s.candIds) {
     const gegen = new Set(s.candsGegenA ?? [])
@@ -264,12 +301,63 @@ export function oevAngebotAuto(oev: OevInfo): OevAngebot | undefined {
   return undefined
 }
 
-type WaySeite = 'rechts' | 'links'
+export type WaySeite = 'rechts' | 'links'
+
+// ── Werte je Segment von Hand (seit 11.11.2026) ───────────────────────────────────────────────────────────
+// Vor dem Übernehmen lassen sich die Werte, die über die Abschnittsbildung entscheiden, je Segment kontrollieren und
+// ändern (SegmentTabelle.tsx): Führungsform je Way-Seite, Tempo, DTV, Routentyp. Sie gehen allen Quellen vor (Herkunft
+// «manuell») und bleiben am Kandidaten, auch beim Nachladen der Quellen und in der Fall-Datei. Die Form ist je
+// WAY-Seite gespeichert (nicht Seite A/B), weil die Seite A von der Richtung der Strecke abhängt.
+export interface SegmentHand {
+  ist?: { rechts?: IstFuehrungsform; links?: IstFuehrungsform }
+  speed?: number
+  dtv?: number
+  routentyp?: Routentyp
+  // Kennwerte des Querschnitts (seit 12.11.2026): in der Planung werden Inseln aufgehoben oder Spuren abgebaut, darum muss
+  // eine falsche Erfassung je Segment korrigierbar sein. Je Way-Richtung bzw. Way-Seite wie die Form.
+  spuren?: { vor?: Markierung[]; rueck?: Markierung[] }   // Fahrspuren je Way-Richtung, je Spur ihr Pfeil (von links nach rechts in Fahrtrichtung; seit 12.11.2026 mit Pfeilen)
+  parken?: { rechts?: boolean; links?: boolean }   // Parkierung je Way-Seite (ersetzt den Anteil der Parkfelder)
+  insel?: { breite: number; laenge: number } | null   // Mittelinsel am Segment; null = keine (eine erkannte gilt nicht)
+  haltestelle?: boolean                            // ÖV-Haltestelle am Segment
+  haltestellentyp?: { rechts?: Haltestellentyp; links?: Haltestellentyp }   // Haltestellentyp je Way-Seite (setzt die Haltestelle voraus)
+  ohneHaltestelle?: { rechts?: boolean; links?: boolean }   // Haltestelle nur auf einer Seite: die andere Seite «nein» (seit 13.11.2026 abends; Seite.ohneHaltestelle)
+  haltestelleLaenge?: { rechts?: number; links?: number }   // Länge der Haltestelle (Zickzackfeld) je Way-Seite [m], 2–60 m (seit 13.11.2026 abends; Vorrang vor OSM-Plattform und Insel)
+  lsa?: boolean                                    // Lichtsignalanlage am Segment (Bestandesaufnahme; aus OSM vorbelegt)
+  breite?: { rechts?: number; links?: number }     // Breite der Führungsform je Way-Seite [m] (Velostreifen usw.), Herkunft «manuell»
+  breiteGemessen?: { rechts?: boolean; links?: boolean }   // die Breite wurde am Luftbild gemessen (Herkunft «gemessen» statt «manuell»)
+  trottoir?: { rechts?: number | null; links?: number | null }   // Trottoirbreite je Way-Seite [m] von Hand oder gemessen (Segmenttabelle), null = kein Trottoir; geht der AV vor
+  // Querschnitt von heute dieses Segments, von Hand oder am Luftbild aufgenommen (seit 12.11.2026, Umsetzungsplan
+  // Abschnittsplanung 4.1). Gespeichert in Richtung der Seite A zum Zeitpunkt der Aufnahme; aWay = Way-Seite, die damals Seite A
+  // war (querschnittInRichtungA dreht ihn, wenn sie sich geändert hat). Seit 14.11.2026 (Plan Ablauf Bestand/Planung K3) der einzige
+  // Querschnitt von heute von Hand und führend: Form, Breite, Parkierung, Trottoir und Spuren je Seite der Segmenttabelle und der
+  // Note kommen aus ihm (querschnittHand.ts, handWirksam). fahrbahn = verfügbare Fahrbahn Bord–Bord, eine eigene, gemessene bzw.
+  // korrigierte Grösse und NICHT die Summe der Elemente (Entscheide 11 und 15): nur «Fahrbahn = x m setzen», die Messung Bord–Bord
+  // und die AV ändern sie; weicht die Summe ab, steht Rest bzw. Fehlmass. seitenraum = Summe der Elemente ausserhalb der Fahrbahn.
+  // fahrbahnQuelle (seit 14.11.2026, Browserprüfung X8): Herkunft der verfügbaren Fahrbahn, unabhängig von der des Querschnitts. Ändert
+  // man nur Elemente, bleibt sie die der AV (bzw. des Abschnitts); «von Hand» erst mit «Fahrbahn = x m setzen» oder dem Feld, «gemessen»
+  // mit der Messung Bord–Bord oder der Aufnahme am Luftbild. Fehlt sie (ältere Fälle), gilt «von Hand».
+  querschnitt?: { aWay: WaySeite; teile: Teil[]; fahrbahn: number; seitenraum: number; fahrbahnQuelle?: FahrbahnQuelle }
+}
+export type FahrbahnQuelle = 'av' | 'abschnitt' | 'gemessen' | 'hand'
+export const FAHRBAHN_QUELLEN: readonly FahrbahnQuelle[] = ['av', 'abschnitt', 'gemessen', 'hand']
+// Way-Seite, die Seite A ist: auf der Einbahn die Fahrtrichtung, sonst die rechte Seite in Richtung der Strecke
+export const aWaySeite = (c: Pick<Cand, 'einbahn'>, gleich: boolean): WaySeite =>
+  c.einbahn ? (c.einbahn === 'vor' ? 'rechts' : 'links') : (gleich ? 'rechts' : 'links')
 
 // Form und Breite EINER Fahrbahnseite des Kandidaten (Way-Seite w), mit Herkunft:
 // Velostrasse (Geoportal) > Markierung > OSM. Bis zum 14.10.2026 galt das für den Abschnitt
 // als Ganzes — ein Radstreifen auf einer Seite machte beide Seiten zum Radstreifen.
 function seiteAusCand(c: Cand, w: WaySeite): { ist: IstFuehrungsform; breite: number; quelle: SeitenQuelle } {
+  const h = c.hand?.ist?.[w], hb = c.hand?.breite?.[w]
+  let aus = seiteAusQuellen(c, w)
+  if (h) {
+    // die Breite der Quelle passt nur zur Form der Quelle
+    aus = aus.ist === h ? { ...aus, quelle: { ...aus.quelle, ist: 'manuell' } } : { ist: h, breite: NaN, quelle: { ist: 'manuell' } }
+  }
+  if (hb != null) aus = { ...aus, breite: hb, quelle: { ...aus.quelle, breite: c.hand?.breiteGemessen?.[w] ? 'gemessen' : 'manuell' } }
+  return aus
+}
+function seiteAusQuellen(c: Cand, w: WaySeite): { ist: IstFuehrungsform; breite: number; quelle: SeitenQuelle } {
   // Paralleler Weg als Veloführung dieser Seite (parallelwege.ts): Form und Breite aus dem Weg; ein Weg in beide
   // Richtungen gilt für beide Seiten
   const pw = c.parallel?.[w] ?? (c.parallel?.[w === 'rechts' ? 'links' : 'rechts']?.beide ? c.parallel?.[w === 'rechts' ? 'links' : 'rechts'] : undefined)
@@ -308,7 +396,11 @@ function peilungEntlang(geom: LL[], vorwaerts: boolean): number | undefined {
 //   gleich: läuft der Way in Richtung der Strecke? (candsToSections, ausrichtung) — dann ist
 //   seine rechte Seite Seite A. Auf einer Einbahn ist Seite A immer die Fahrtrichtung, und es
 //   wird nur sie erfasst (richtung 'eine'); die Gegenseite bleibt für «beide Seiten» vorbelegt.
-export function candToSection(c: Cand, gleich = true): Section {
+export function candToSection(c0: Cand, gleich = true): Section {
+  // Werte von Hand samt denen aus dem Querschnitt von heute (seit 14.11.2026, Plan Ablauf Bestand/Planung K3a): hat das Segment einen
+  // Querschnitt von Hand, kommen Form und Breite, Parkierung und Spuren je Seite aus seinen Elementen (handWirksam); die Note folgt so
+  // dem Querschnitt. Die Form der Quellen hält Radspur und Velogegenverkehr, die der Querschnitt nur als Velostreifen kennt.
+  const c: Cand = c0.hand?.querschnitt ? { ...c0, hand: handWirksam(c0.hand, w => seiteAusQuellen(c0, w).ist, !!c0.einbahn).hand } : c0
   const s = defaultSection()
   // Tempo: amtlich (V_sig) > OSM (maxspeed) > leer
   if (c.bern?.speed != null) { s.speed = c.bern.speed; s.quelle.speed = 'amtlich' }
@@ -319,7 +411,7 @@ export function candToSection(c: Cand, gleich = true): Section {
   if (c.ohneFahrbahn) s.ohneFahrbahn = true
   // Führungsform und Breite je Seite (seiteAusCand). Seite A = die Way-Seite in Fahrtrichtung
   // der Strecke bzw. — auf einer Einbahn — in Fahrtrichtung des Verkehrs.
-  const aWay: WaySeite = c.einbahn ? (c.einbahn === 'vor' ? 'rechts' : 'links') : (gleich ? 'rechts' : 'links')
+  const aWay: WaySeite = aWaySeite(c, gleich)
   const bWay: WaySeite = aWay === 'rechts' ? 'links' : 'rechts'
   const a = seiteAusCand(c, aWay), b = seiteAusCand(c, bWay)
   s.ist = a.ist; s.breite = a.breite
@@ -327,13 +419,30 @@ export function candToSection(c: Cand, gleich = true): Section {
   if (a.quelle.breite) s.quelle.breite = a.quelle.breite
   // Parkierung je Seite aus den amtlichen Parkfeldern (parkierung.ts): ab PARK_SCHWELLE «ja»,
   // sonst «nein» — nur wo die Stadt eine Quelle hat (sonst bleibt «egal»).
-  const pk = c.bern?.parken
+  // Von Hand je Way-Seite (SegmentHand.parken): ja = Anteil 1, nein = 0, Herkunft «manuell»
+  const pkQ = c.bern?.parken, hp = c.hand?.parken
+  const pk = pkQ || hp ? { rechts: hp?.rechts != null ? (hp.rechts ? 1 : 0) : pkQ?.rechts ?? 0, links: hp?.links != null ? (hp.links ? 1 : 0) : pkQ?.links ?? 0 } : undefined
+  const parkQ = (w: WaySeite): Quelle => (hp?.[w] != null ? 'manuell' : 'amtlich')
   const parkA = pk ? (pk[aWay] >= PARK_SCHWELLE ? 'ja' : 'egal') : undefined
   const parkB = pk ? (pk[bWay] >= PARK_SCHWELLE ? 'ja' : 'egal') : undefined
-  if (pk) { s.parkenRechts = parkA!; if (parkA === 'ja') s.quelle.parkenRechts = 'amtlich'; s.parkAnteil = { a: pk[aWay], b: pk[bWay] } }
+  if (pk) { s.parkenRechts = parkA!; if (parkA === 'ja') s.quelle.parkenRechts = parkQ(aWay); s.parkAnteil = { a: pk[aWay], b: pk[bWay] } }
   if (b.ist !== a.ist || !gleicheZahl(b.breite, a.breite) || parkA !== parkB)
     s.gegen = { ...waehle(s), ist: b.ist, breite: b.breite, ...(parkB ? { parkenRechts: parkB } : {}),
-      quelle: { ...b.quelle, ...(parkB === 'ja' ? { parkenRechts: 'amtlich' as const } : {}) } }
+      quelle: { ...b.quelle, ...(parkB === 'ja' ? { parkenRechts: parkQ(bWay) } : {}) } }
+  // Haltestellentyp je Way-Seite von Hand (SegmentHand.haltestellentyp): Seite A direkt, Seite B über die Gegenseite
+  const ht = c.hand?.haltestellentyp
+  if (ht?.[aWay]) s.haltestellentyp = ht[aWay]!
+  if (ht?.[bWay] && ht[bWay] !== s.haltestellentyp) s.gegen = { ...(s.gegen ?? { ...waehle(s), quelle: {} }), haltestellentyp: ht[bWay]! }
+  // Haltestelle nur auf einer Seite (seit 13.11.2026 abends; Nutzer: «nein» auf Seite B setzte auch Seite A auf nein): je
+  // Way-Seite «ohne Haltestelle» wie in der Abschnittsmaske (Seite.ohneHaltestelle), die Haltestelle am Segment bleibt
+  const oh = c.hand?.ohneHaltestelle
+  if (oh?.[aWay]) {
+    // «ohne» nur auf Seite A: die Gegenseite braucht einen eigenen Eintrag, sonst erbte sie das «ohne» über seiteB()
+    const gegenAlt = s.gegen ?? { ...waehle(s), quelle: {} }
+    s.ohneHaltestelle = true; s.haltestellentyp = 'keine'
+    if (!oh?.[bWay]) s.gegen = { ...gegenAlt, ohneHaltestelle: false }
+  }
+  if (oh?.[bWay]) s.gegen = { ...(s.gegen ?? { ...waehle(s), quelle: {} }), ohneHaltestelle: true, haltestellentyp: 'keine' }
   if (c.einbahn) {
     s.richtung = 'eine'; s.quelle.richtung = 'osm'
     if (c.veloGegenverkehr) s.osmVeloGegenverkehr = true
@@ -345,8 +454,15 @@ export function candToSection(c: Cand, gleich = true): Section {
     const pb = c.parallel[bWay] ?? (c.parallel[aWay]?.beide ? c.parallel[aWay] : undefined)
     s.parallelWeg = { ...(pa ? { a: pa.wayId } : {}), ...(pb ? { b: pb.wayId } : {}) }
   }
-  if (c.spuren) {
-    const sp = c.spuren, vorA = aWay === 'rechts'
+  // Spuren von Hand (SegmentHand.spuren): je Way-Richtung die Spuren mit Pfeil; die andere Richtung bleibt aus OSM
+  const hs = c.hand?.spuren
+  const spHand = hs && (hs.vor != null || hs.rueck != null) ? {
+    vor: hs.vor != null ? [...hs.vor] : c.spuren?.vor ?? (c.einbahn === 'rueck' ? [] : ['keine' as Markierung]),
+    rueck: hs.rueck != null ? [...hs.rueck] : c.spuren?.rueck ?? (c.einbahn ? [] : ['keine' as Markierung]),
+    ...(hs.vor == null && c.spuren?.busVor ? { busVor: c.spuren.busVor } : {}), ...(hs.rueck == null && c.spuren?.busRueck ? { busRueck: c.spuren.busRueck } : {}),
+  } : c.spuren
+  if (spHand) {
+    const sp = spHand, vorA = aWay === 'rechts'
     s.spuren = { a: vorA ? sp.vor : sp.rueck, b: vorA ? sp.rueck : sp.vor,
       ...((vorA ? sp.busVor : sp.busRueck) ? { busA: vorA ? sp.busVor : sp.busRueck } : {}),
       ...((vorA ? sp.busRueck : sp.busVor) ? { busB: vorA ? sp.busRueck : sp.busVor } : {}) }
@@ -356,6 +472,11 @@ export function candToSection(c: Cand, gleich = true): Section {
   if (c.bern?.luftbild) s.luftbild = { a: c.bern.luftbild[aWay], b: c.bern.luftbild[bWay] }
   // Routentyp: nur amtlich
   if (c.bern?.routentyp) { s.routentyp = c.bern.routentyp; s.quelle.routentyp = c.bern.routentypQuelle === 'abgeleitet' ? 'abgeleitet' : 'amtlich' }
+  // Werte von Hand am Segment (SegmentHand) gehen allen Quellen vor
+  const hd = c.hand
+  if (hd?.speed != null) { s.speed = hd.speed; s.quelle.speed = 'manuell' }
+  if (hd?.dtv != null) { s.dtv = hd.dtv; s.quelle.dtv = 'manuell' }
+  if (hd?.routentyp) { s.routentyp = hd.routentyp; s.quelle.routentyp = 'manuell' }
   // Strassentyp: nur amtlich (Basel, Dataset 100250)
   if (c.bern?.strassentyp) { s.strassentyp = c.bern.strassentyp; s.quelle.strassentyp = 'amtlich' }
   // Tempo-Regime (Basel, Dataset 100250, Feld «regime»): amtlich; ohne Angabe bleibt es unbekannt
@@ -365,13 +486,16 @@ export function candToSection(c: Cand, gleich = true): Section {
   if (c.bern?.hierarchie) s.hierarchie = c.bern.hierarchie
   // ÖV (Geoportal + Fahrplan): Haltestelle/Modus übernehmen; Tram → ÖV-Angebot „tram",
   // Bus → Frequenzband aus dem Takt (GTFS). Haltestellentyp bleibt manuell.
-  if (c.bern && (c.bern.oevHalt || c.bern.oevTram || c.bern.oevBus)) {
-    s.oev = { oevHalt: !!c.bern.oevHalt, oevHaltName: c.bern.oevHaltName, ...(c.bern.oevHaltQuelle ? { oevHaltQuelle: c.bern.oevHaltQuelle } : {}),
-              oevTram: !!c.bern.oevTram, oevBus: !!c.bern.oevBus, busPerH: c.bern.busPerH,
-              ...(c.bern.streckePerH ? { streckePerH: c.bern.streckePerH, streckeHalt: c.bern.streckeHalt } : {}) }
+  // Haltestelle von Hand (SegmentHand.haltestelle): gesetzt oder gestrichen, Tram/Bus-Erkennung bleibt
+  const halt = c.hand?.haltestelle ?? (!!c.hand?.haltestellentyp?.rechts || !!c.hand?.haltestellentyp?.links || !!c.bern?.oevHalt)
+  const bern: NonNullable<Cand['bern']> = c.bern ?? {}
+  if ((c.bern || halt) && (halt || bern.oevTram || bern.oevBus)) {
+    s.oev = { oevHalt: halt, oevHaltName: halt ? bern.oevHaltName : undefined, ...(c.hand?.haltestelle != null ? { oevHaltQuelle: 'von Hand' } : bern.oevHaltQuelle ? { oevHaltQuelle: bern.oevHaltQuelle } : {}),
+              oevTram: !!bern.oevTram, oevBus: !!bern.oevBus, busPerH: bern.busPerH,
+              ...(bern.streckePerH ? { streckePerH: bern.streckePerH, streckeHalt: bern.streckeHalt } : {}) }
     // Bus-Takt der Umweltspur aus dem Fahrplan (seit 21.10.2026): Takt [Min] = 60 / Fahrten pro Stunde (Abendspitze,
     // stärkste Richtung), auf halbe Minuten; Chip «Fahrplan», von Hand änderbar
-    const perH = c.bern.streckePerH ?? c.bern.busPerH
+    const perH = bern.streckePerH ?? bern.busPerH
     if (perH && perH > 0) {
       const taktMin = Math.round(60 / perH * 2) / 2
       if (s.ist === 'Umweltspur') { s.oevTakt = taktMin; s.quelle.oevTakt = 'fahrplan' }
@@ -380,11 +504,11 @@ export function candToSection(c: Cand, gleich = true): Section {
     const auto = oevAngebotAuto(s.oev)
     // Herkunft der ÖV-Erkennung: Bern = amtlich (Geoportal), Zürich = OSM.
     // Bern setzt kein oevQuelle → Standard 'amtlich' (verhaltensidentisch wie bisher).
-    const oevQ: Quelle = c.bern.oevQuelle ?? 'amtlich'
+    const oevQ: Quelle = bern.oevQuelle ?? 'amtlich'
     // Tram = oevQ; Bus-Band stammt (nur bei Bern) aus dem Fahrplan (opentransportdata).
     if (auto) { s.oevAngebot = auto; s.quelle.oevAngebot = auto === 'tram' ? oevQ : 'fahrplan' }
     // Tram in der Fahrbahn — entkoppelt von der Haltestelle.
-    s.tram = !!c.bern.oevTram; s.quelle.tram = oevQ
+    s.tram = !!bern.oevTram; s.quelle.tram = oevQ
   }
   s.label = `${c.name} · ${Math.round(c.len)} m · OSM way ${c.wayId}` +
     (c.teil ? ` · Teil ${c.teil.nr}/${c.teil.anzahl}` : '')
@@ -394,7 +518,7 @@ export function candToSection(c: Cand, gleich = true): Section {
   s.velozaehlungen = c.velozaehlungen
   s.feldQuellen = {}
   for(const [seite,way] of [['a',aWay],['b',bWay]] as const){
-    const osm=seiteAusCand({...c,bern:undefined},way),akt=seite==='a'?s:s.gegen??s
+    const osm=seiteAusQuellen({...c,bern:undefined},way),akt=seite==='a'?s:s.gegen??s
     for(const feld of ['ist','breite'] as const){
       const optionen: import('./FeldQuellen').FeldQuelle[]=[]
       if(!(typeof osm[feld]==='number'&&!Number.isFinite(osm[feld])))optionen.push({id:'osm',name:'OSM',wert:osm[feld],quelle:'osm'})
@@ -437,6 +561,9 @@ function centroid(geom: LL[]): LL {
 // Das erste Segment so, dass sein Ende dem zweiten am nächsten liegt; jedes weitere so, dass
 // sein Anfang am Ende des vorigen liegt. Eine Kette statt der Hauptachse, damit auch auf
 // kurvigen Strecken (Kehren) jedes Stück richtig herum liegt.
+// Ein einzelnes Segment (seit 12.11.2026): die Strecke läuft nach Westen bzw. Süden (vorStrecke,
+// Peilung Anfang → Ende des Ways); ist der Way nach Osten oder Norden gezeichnet, läuft er gegen
+// sie (false, Seite A = linke Way-Seite).
 export function ausrichtung(geoms: LL[][]): boolean[] {
   const KY = 111320
   const d = (p: LL, q: LL) => {
@@ -448,7 +575,7 @@ export function ausrichtung(geoms: LL[][]): boolean[] {
     const anf = g[0], end = g[g.length - 1]
     if (i === 0) {
       const n = geoms[1]
-      if (!n) { out.push(true); return }
+      if (!n) { out.push(vorStrecke(anf, end)); return }
       const enden = [n[0], n[n.length - 1]]
       out.push(Math.min(...enden.map(p => d(end, p))) <= Math.min(...enden.map(p => d(anf, p))))
       return
@@ -459,10 +586,28 @@ export function ausrichtung(geoms: LL[][]): boolean[] {
   return out
 }
 
+// Streckenrichtung (seit 12.11.2026, Nutzerentscheid): Abschnitte werden immer von OSTEN nach
+// WESTEN gebildet — Segment 1 liegt im Osten, Seite A fährt nach Westen —, damit Strecke, Pläne
+// und Karte gleich gelesen werden (auf der Karte ist Osten rechts). Bei Strassen, die eher
+// Nord–Süd verlaufen (Peilung der Hauptachse näher an Nord–Süd als an Ost–West, Grenze 45°),
+// von NORDEN nach SÜDEN, Seite A fährt nach Süden.
+// Beispiel Marienstrasse Bern: way 221267748 (lon 7,4555) → 10903865 (7,4536) → 1410354368 (7,4519).
+// vorStrecke(p, q): liegt p eher am Anfang der Strecke (östlich bzw. nördlich) als q? Die Achse
+// ist die Verbindung p–q; massgebend ist, ob sie eher Ost–West (|dx| ≥ |dy|) oder Nord–Süd läuft.
+export function vorStrecke(p: LL, q: LL): boolean {
+  const kx = Math.cos((((p.lat + q.lat) / 2) * Math.PI) / 180)
+  const dx = (q.lon - p.lon) * kx, dy = q.lat - p.lat
+  return Math.abs(dx) >= Math.abs(dy) ? dx <= 0 : dy <= 0
+}
+
 // (a) Segmente entlang der Strasse ordnen: Mittelpunkte auf die Hauptachse projizieren
 // (Achse = Verbindung der beiden am weitesten entfernten Mittelpunkte) und danach sortieren.
+// Seit 12.11.2026 dann von Osten nach Westen (bzw. Norden nach Süden, vorStrecke): liegt das
+// erste Segment westlich (südlich) des letzten, wird die Liste umgekehrt. Zwei Segmente nach der
+// Lage ihrer Mittelpunkte, eines bleibt, wie es ist (seine Richtung bestimmt ausrichtung).
 export function orderAlongAxis<T extends { mid: LL }>(segs: T[]): T[] {
-  if (segs.length < 3) return segs
+  if (segs.length < 2) return segs
+  if (segs.length === 2) return vorStrecke(segs[0].mid, segs[1].mid) ? segs : [segs[1], segs[0]]
   const mLat = segs.reduce((s, x) => s + x.mid.lat, 0) / segs.length
   const kx = 111320 * Math.cos((mLat * Math.PI) / 180), ky = 111320
   const xy = segs.map(s => ({ x: s.mid.lon * kx, y: s.mid.lat * ky }))
@@ -474,7 +619,8 @@ export function orderAlongAxis<T extends { mid: LL }>(segs: T[]): T[] {
   let ax = xy[b].x - xy[a].x, ay = xy[b].y - xy[a].y
   const L = Math.hypot(ax, ay) || 1; ax /= L; ay /= L
   const proj = (i: number) => (xy[i].x - xy[a].x) * ax + (xy[i].y - xy[a].y) * ay
-  return segs.map((s, i) => ({ s, p: proj(i) })).sort((u, v) => u.p - v.p).map(o => o.s)
+  const geordnet = segs.map((s, i) => ({ s, p: proj(i) })).sort((u, v) => u.p - v.p).map(o => o.s)
+  return vorStrecke(geordnet[0].mid, geordnet[geordnet.length - 1].mid) ? geordnet : geordnet.reverse()
 }
 
 // Soll-Führungsform eines Segments — oder undefined, wo sie sich (noch) nicht bestimmen lässt
@@ -587,6 +733,15 @@ export function mergeSegs(ordered: Seg[], city: Stadt = 'bern'): Section[] {
       const s = spender.find(x => seiteB(x.sec).ist === 'Umweltspur' && Number.isFinite(seiteB(x.sec).oevTakt))
       if (s) { const g0 = gegenVon(rep.sec); rep.sec.gegen = { ...g0, oevTakt: seiteB(s.sec).oevTakt, quelle: { ...g0.quelle, oevTakt: gegenVon(s.sec).quelle.oevTakt } } }
     }
+    // Haltestellentyp je Seite (seit 12.11.2026, aus der Segmenttabelle): vom Segment, das einen hat
+    if (rep.sec.haltestellentyp === 'keine') {
+      const s = spender.find(x => x.sec.haltestellentyp !== 'keine')
+      if (s) rep.sec.haltestellentyp = s.sec.haltestellentyp
+    }
+    if (rep.sec.richtung === 'beide' && seiteB(rep.sec).haltestellentyp === 'keine') {
+      const s = spender.find(x => seiteB(x.sec).haltestellentyp !== 'keine')
+      if (s) rep.sec.gegen = { ...gegenVon(rep.sec), haltestellentyp: seiteB(s.sec).haltestellentyp }
+    }
     if (!rep.sec.spuren) {
       const s = spender.find(x => x.sec.spuren)
       if (s) rep.sec.spuren = s.sec.spuren
@@ -668,6 +823,32 @@ export function mergeSegs(ordered: Seg[], city: Stadt = 'bern'): Section[] {
     rep.sec.velozaehlungen=[...new Map(g.flatMap(seg=>seg.sec.velozaehlungen??[]).map(v=>[v.id,v])).values()]
     return rep.sec
   })
+}
+
+// ── Trenngrund (seit 11.11.2026): warum zwischen zwei aufeinanderfolgenden Abschnitten eine Grenze liegt ──────────────
+// Aus den Abschnitten selbst gerechnet, bei jeder Anzeige — nicht beim Übernehmen gespeichert, damit er auch nach dem
+// Wiederherstellen aus dem Browser-Speicher und nach «Quellen aktualisieren» stimmt. Die Regeln sind die von mergeSegs,
+// in derselben Reihenfolge; die erste, die nicht zutrifft, wird genannt. Ein von Hand gesetzter Schnitt (schnitt) kommt
+// vor allen anderen (die App liest ihn aus den Kandidaten). undefined, wenn kein Grund mehr erkennbar ist (von Hand
+// geänderte Werte) oder einer der Abschnitte nicht von der Karte stammt.
+export function trenngrundVon(vorher: Section, s: Section, city: Stadt, schnitt = false): string | undefined {
+  if (!vorher.candIds?.length || !s.candIds?.length) return undefined
+  if (schnitt) return 'Schnitt aus «Segment teilen»'
+  if (vorher.datenOrt?.bfs !== s.datenOrt?.bfs) return 'andere Gemeinde'
+  const form = (x: string) => formAnzeige(x) || 'offen'
+  const tempo = (v: number) => (Number.isFinite(v) ? `${v}` : 'offen')
+  if (vorher.ist !== s.ist) return `Führungsform ${form(vorher.ist)} → ${form(s.ist)}`
+  const speedEq = vorher.speed === s.speed || (Number.isNaN(vorher.speed) && Number.isNaN(s.speed))
+  if (!speedEq) return `Tempo ${tempo(vorher.speed)} → ${tempo(s.speed)}`
+  if (vorher.routentyp && s.routentyp && vorher.routentyp !== s.routentyp) return `Routentyp ${vorher.routentyp} → ${s.routentyp}`
+  const sv = sollVon(vorher, city), ss = sollVon(s, city)
+  if (sv != null && ss != null && sv !== ss) return `Soll-Führungsform ${formAnzeige(sv)} → ${formAnzeige(ss)}`
+  if (vorher.richtung !== s.richtung) return 'Erfassung der Seiten (beide Seiten / nur Seite A)'
+  // Winkel zwischen den Fahrtrichtungen der Seite A: über 90° = entgegengesetzt
+  if (vorher.peilungA != null && s.peilungA != null && Math.abs(((vorher.peilungA - s.peilungA + 540) % 360) - 180) > 90)
+    return 'Fahrtrichtung der Seite A wechselt (Einbahn)'
+  if (s.richtung === 'beide' && seiteB(vorher).ist !== seiteB(s).ist) return `Seite B ${form(seiteB(vorher).ist)} → ${form(seiteB(s).ist)}`
+  return undefined
 }
 
 // ── Breite am Luftbild gemessen (breitenmessung.ts) ───────────────────────────
@@ -753,14 +934,18 @@ function richtungSetzen(sec: Section, g: Seg[], achsGleich: boolean) {
 
 // Gewählte Kandidaten → geordnete, zusammengefasste Abschnitte:
 // (a) ordnen, Laufrichtung je Segment bestimmen, dann (b) zusammenfassen.
-export function candsToSections(cands: Cand[], city: Stadt = 'bern'): Section[] {
+// Die gewählten Kandidaten geordnet, je mit ihrem Abschnitt aus einem Segment (vor dem Zusammenfassen)
+export function ordneSegmente(cands: Cand[]): (Seg & { c: Cand; aWay: WaySeite })[] {
   const geordnet = orderAlongAxis(cands.filter(c => c.selected).map(c => ({ c, mid: centroid(c.geom) })))
   const gleich = ausrichtung(geordnet.map(x => x.c.geom))
-  const segs: Seg[] = geordnet.map(({ c, mid }, i) => ({
+  return geordnet.map(({ c, mid }, i) => ({
+    c, aWay: aWaySeite(c, gleich[i]),
     sec: candToSection(c, gleich[i]), id: c.id, len: c.len, mid, name: c.name,
     wayId: c.wayId, teil: !!c.teil, geom: c.geom, gleich: gleich[i],
     // Seite A = Fahrtrichtung des Verkehrs: auf einer Einbahn gegen die Strecke läuft sie gegen sie.
     achsGleich: !c.einbahn || (c.einbahn === 'vor') === gleich[i],
   }))
-  return mergeSegs(segs, city)
+}
+export function candsToSections(cands: Cand[], city: Stadt = 'bern'): Section[] {
+  return mergeSegs(ordneSegmente(cands), city)
 }

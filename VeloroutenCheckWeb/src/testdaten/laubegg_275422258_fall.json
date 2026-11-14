@@ -1,0 +1,21 @@
+{
+  "titel": "Laubeggstrasse Bern, Fussgängerstreifen OSM 275422258 (crossing:island), Befund S1 der Browserprüfung A8 vom 14.11.2026",
+  "abschnitt": {
+    "wege": [1496518682, 1496518681],
+    "tempo": 30,
+    "tempoHerkunft": "von Hand (OSM maxspeed 50); Tempo 30 hält beide Wege in einem Abschnitt (Nutzerfall)",
+    "laenge": 150.49,
+    "fgsStation": 144.12,
+    "richtungA": "Weg 1496518682 ab Knoten 265651264 (Bürglenstrasse) Richtung Nordwesten, dann 1496518681 bis Knoten 5260664929"
+  },
+  "einstellungen": "Abschnitt wie candsToSections(…, 'bern') aus den beiden Wegen (laubegg_275422258_wege.json), Achsen avAchsen(…, true), Plan ohne Haltestellen, ohne Parkfelder, ohne Streifen von Hand (fgsHand leer). Eigene Eingaben des Nutzers im Browser ausser Tempo 30 sind nicht bekannt. Der fgsCheck rechnet auf denselben Dateien mit rechneUebergang(osmParsen(osm), avParsen(av), 275422258).",
+  "abruf": {
+    "datum": "2026-11-14",
+    "wege": "overpass.osm.ch: way(id:1496518682,1496518681); out body geom",
+    "osm": "overpass.osm.ch, bestandAbfrage(Geometrie beider Wege, 40 m Rand) wie ladeBestandOsm (App: Bestand des Abschnitts)",
+    "av": "geodienste.ch WFS av_0 LCSF wie avFuerAbschnitt: 500-m-Kacheln 5204/2398 und 5204/2399, je avUrl(Kachelmitte, 260), Dubletten verworfen; Eigenschaften auf Art, Kanton, Qualitaet, BFSNr gekürzt",
+    "fgsCheckEigenerAbruf": "Vergleich (nicht gesichert): overpassAbfrage(Übergang, 300 m) und AV ±150 m ergeben im fgsCheck dasselbe Ergebnis wie dieser Ausschnitt (5,27 + 7,79 m)"
+  },
+  "nichtGesichert": "BAV-Haltekanten, amtliche Parkfelder, Luftbild; die 3,70 m im fgsCheck-Bericht des Nutzers stammen aus der bearbeiteten Luftbildgeometrie (Lage von Hand) und sind kein Sollwert der automatischen Rechnung",
+  "lizenz": "© OpenStreetMap-Mitwirkende (ODbL); AV Kanton Bern über geodienste.ch"
+}

@@ -195,7 +195,14 @@ export const MIN_TEIL_M = 5   // kürzere Teile entstehen nicht (Klick zu nah am
 
 // Kennungen der Teile: negativ und fortlaufend, damit sie nie mit einer OSM-Way-ID kollidieren.
 let naechsteTeilId = -1
+// Nach dem Laden einer Fall-Datei (seit 12.11.2026): deren Teile tragen schon negative Kennungen, und naechsteTeilId begann
+// nach dem Neustart wieder bei −1 — ein neuer Schnitt bekam dann die Kennung eines geladenen Teils (Planung je Segment und
+// Abschnittszuordnung hängen an ihr). Die nächste Kennung liegt darum unter der kleinsten vorhandenen; sie steigt nie.
+export function teilIdsReservieren(ids: number[]): void {
+  naechsteTeilId = Math.min(naechsteTeilId, Math.min(-1, ...ids) - 1)
+}
 
+// `hand` (Werte von Hand, auch der Querschnitt von heute) geht per Spread an beide Teile: als Nutzereingabe gilt sie für beide.
 // Kandidat `id` in `cs` an der Stelle (lat, lon) teilen. Liefert die neue Liste (die beiden
 // Teile stehen an der Stelle des alten Kandidaten, alle Teile des Ways neu nummeriert) und die
 // zwei neuen Teile — oder null, wenn der Kandidat fehlt oder ein Teil kürzer als MIN_TEIL_M würde.
@@ -244,6 +251,22 @@ export async function ladeWartehallen(geom: { lat: number; lon: number }[]): Pro
     const mit = t.amenity === 'shelter' || t.shelter === 'yes'
     return t.amenity === 'shelter' || t.shelter === 'yes' || t.shelter === 'no' ? [{ lat: p.lat, lon: p.lon, wartehalle: mit }] : []
   })
+}
+
+// Lichtsignale (seit 12.11.2026, Bestandesaufnahme je Segment): OSM-Knoten highway=traffic_signals (Knoten-LSA) und
+// crossing=traffic_signals (Fussgänger-LSA) im Umkreis der Segmente. Die App ordnet jeden Punkt dem nächsten Segment zu.
+export interface LsaPunkt { lat: number; lon: number; fussgaenger: boolean }
+export async function ladeLichtsignale(geom: { lat: number; lon: number }[]): Promise<LsaPunkt[]> {
+  if (!geom.length) return []
+  const pad = 0.0003
+  const s = Math.min(...geom.map(p => p.lat)) - pad, n = Math.max(...geom.map(p => p.lat)) + pad
+  const w = Math.min(...geom.map(p => p.lon)) - pad, e = Math.max(...geom.map(p => p.lon)) + pad
+  const bb = `${s},${w},${n},${e}`
+  // «out body» (nicht «out tags»): nur so kommen die Koordinaten der Knoten mit
+  const q = `[out:json][timeout:20];(node[highway=traffic_signals](${bb});node[crossing=traffic_signals](${bb}););out body;`
+  const data = await overpassFetch(q) as { elements?: { lat?: number; lon?: number; tags?: Record<string, string> }[] }
+  return (data.elements ?? []).flatMap(el => (el.lat != null && el.lon != null
+    ? [{ lat: el.lat, lon: el.lon, fussgaenger: el.tags?.highway !== 'traffic_signals' }] : []))
 }
 
 // Overpass-Abfrage → Kandidaten (Rohsegmente).
@@ -313,6 +336,6 @@ export async function aktualisiereKandidaten(alt: Cand[]): Promise<Cand[]> {
   for (let i = 0; i < ids.length; i += 100) frisch.push(...await overpassCands(`[out:json][timeout:30];way(id:${ids.slice(i,i+100).join(',')});out tags geom;`))
   return alt.flatMap(c => {
     const n = frisch.find(n => n.wayId === c.wayId)
-    return n ? [{ ...n, id: c.id, selected: c.selected, ...(c.teil ? { teil:c.teil,geom:c.geom,len:geomLength(c.geom) } : {}) }] : []
+    return n ? [{ ...n, id: c.id, selected: c.selected, ...(c.hand ? { hand: c.hand } : {}), ...(c.teil ? { teil:c.teil,geom:c.geom,len:geomLength(c.geom) } : {}) }] : []
   })
 }

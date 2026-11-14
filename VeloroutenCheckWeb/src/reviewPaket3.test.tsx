@@ -106,7 +106,8 @@ describe('Paket 3c: Herkunft nicht belegter Werte',()=>{
   expect(neu.breite).toBeNaN();expect(neu.quelle.breite).toBeUndefined()
  })
  it('fehlender Parknachweis trägt auf keiner Seite die Herkunft «amtlich»',()=>{
-  const a=c();a.bern={...a.bern,parken:{rechts:0,links:.9}}
+  // nach Westen gezeichnet (seit 12.11.2026 läuft die Strecke nach Westen): rechte Way-Seite = Seite A
+ const a={...c(),geom:[...c().geom].reverse()};a.bern={...a.bern,parken:{rechts:0,links:.9}}
   const s=candToSection(a)
   expect(s.parkenRechts).toBe('egal');expect(s.quelle.parkenRechts).toBeUndefined()
   expect(s.gegen?.parkenRechts).toBe('ja');expect(s.gegen?.quelle.parkenRechts).toBe('amtlich')
@@ -135,7 +136,8 @@ describe('Paket 3d: vollständiger Seitenwechsel',()=>{
 
 
 it('Paket 3c: auch beim Zusammenfassen bleibt unbelegte Parkierung offen und ohne amtliche Herkunft',()=>{
- const a=c();a.bern={...a.bern,parken:{rechts:0,links:.9}}
+ // nach Westen gezeichnet (seit 12.11.2026 läuft die Strecke nach Westen): rechte Way-Seite = Seite A
+ const a={...c(),geom:[...c().geom].reverse()};a.bern={...a.bern,parken:{rechts:0,links:.9}}
  const s=candsToSections([a],'bern')[0]
  expect(s.parkenRechts).toBe('egal');expect(s.quelle.parkenRechts).toBeUndefined()
  expect(s.gegen?.parkenRechts).toBe('ja');expect(s.gegen?.quelle.parkenRechts).toBe('amtlich')

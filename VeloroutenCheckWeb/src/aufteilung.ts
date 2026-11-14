@@ -36,6 +36,7 @@ import {
 import { bewerteAbschnitt, type AbschnittErgebnis } from './bewertung'
 import { gegenVon, seiteA, seiteB, seitenGleich, type Quelle, type Section, type Seite } from './strecke'
 import { numDE } from './csv'
+import { parkMassText } from './parkAmBord'
 import { PARK_SCHWELLE } from './parkierung'
 import { HS_UMFAHRUNG_MAX_M, PARK_TIEFE_ANNAHME, PARK_WINKEL_TIEFE, type ParkWinkel } from './breitenmessung'
 import { umweltspurSteigungText, type Steigung } from './steigung'
@@ -99,8 +100,12 @@ export const fussnetzOptionen = (stadt: Stadt): FussNetz[] => (Object.keys(FUSSN
 // parkart: Parkierung schräg, quer oder «schräg oder quer» (tief); fehlt = längs (seit 20.10.2026);
 // winkel: Schrägparkierung 45° oder 60°, fehlt = Winkel offen; versetzt: Parkierung an anderer Stelle als die
 // gegenüber (abwechselnd Seite A und B): zählt für die Bewertung, aber nicht in Bilanz und Skizze des Querschnitts
+// parkFeld (seit 14.11.2026, Plan AV-Geometrie A4): Längsparkierung aus den Parkfeldern am AV-Bord: erfasste Feldtiefe und angesetzte
+// Breite nach der Parkregel (kartenbaustein/parkregel.ts; Feld schmaler als 1,90 m: zur Fahrbahn hin ergänzt), getrennt gespeichert. Im Querschnitt von
+// heute ist breite = angesetzt; eine Planung behält das Feld als Angabe zu heute, ihre Breite ist die Planbreite.
 export interface Teil { art: TeilArt; breite: number; bild?: Bild; markierung?: Markierung; richtung?: Richtung; angenommen?: boolean; trottoirniveau?: boolean
   parkart?: 'schraeg' | 'quer' | 'tief'; winkel?: ParkWinkel; tiefeGemessen?: boolean; versetzt?: boolean   // tiefeGemessen: Tiefe aus den Parkfeldern (bleibt beim Umstellen)
+  parkFeld?: { erfasst: number; angesetzt: number }
   ausLuftbild?: boolean }   // Breite aus den Markierungen im Luftbild (mitMarkierung, seit 25.10.2026)
 // fahrbahn: verfügbares Mass Bordstein–Bordstein [m], NaN = leer; fussnetz: Netz für die Trottoir-Vorgabe
 // fussnetzQuelle 'geoportal': aus dem Richtplan Fussverkehr vorbelegt (fussnetz.ts), sonst von Hand
@@ -110,8 +115,25 @@ export interface Teil { art: TeilArt; breite: number; bild?: Bild; markierung?: 
 // vorschlag: Text des übernommenen Massnahmenvorschlags (Bericht), seit 17.10.2026
 // haltestellentyp: Haltestelle je Seite in der Planung («Haltestelle einfügen», Vorschlag «Haltestelle umbauen»; seit
 // 20.10.2026); die Seite behält für die Bewertung Führungsform und Parkierung von heute, nur der Typ ändert
+// herkunft (seit 14.11.2026, Plan Ablauf Bestand/Planung K4, Entscheide 5, 7 und 16): Zustand der Planung des Abschnitts
+//   'start'     automatisch als Kopie von heute angelegt («Aufteilung planen», «Auf heute zurücksetzen»), noch nichts gewählt: keine
+//               Planung (kein Konzept); nur sie wird ersetzt, wenn der Bestand sich ändert (Markierungen, AV, Messung, «Heute stimmt»)
+//   'vorschlag' ein Vorschlag unverändert übernommen: passt sich je Segment an (Konzept, Abweichung)
+//   'hand'      ausdrücklich angelegt («Eigene Planung erstellen») oder geändert (Elementliste, Haltestelle einfügen, Messen in die
+//               Planung): gilt unabhängig vom Inhalt als Planung, auch gleich wie heute, und je Segment wörtlich (segmentplanung.ts)
+// Fehlt das Feld (Daten vor dem 14.11.2026), gilt herkunftVon.
+export type PlanHerkunft = 'start' | 'vorschlag' | 'hand'
+export const PLAN_HERKUNFT: readonly PlanHerkunft[] = ['start', 'vorschlag', 'hand']
 export interface Aufteilung { fahrbahn: number; teile: Teil[]; seitenraum?: number; fussnetz?: FussNetz; fussnetzQuelle?: 'geoportal'
-  tempo?: number; vorschlag?: string; haltestellentyp?: Partial<Record<'A' | 'B', Haltestellentyp>> }
+  tempo?: number; vorschlag?: string; haltestellentyp?: Partial<Record<'A' | 'B', Haltestellentyp>>; herkunft?: PlanHerkunft }
+// Zustand einer Planung (seit 14.11.2026): das Feld herkunft, sonst (ältere Daten) 'vorschlag', wenn ein Vorschlag übernommen ist,
+// 'start', wenn die Elemente denen des Starts gleichen (start: Musterquerschnitt, segmentplanung.musterStart bzw. musterAufteilung),
+// sonst 'hand'. Ohne start zählt der Vergleich nicht (dann 'hand').
+export function herkunftVon(a: Pick<Aufteilung, 'teile' | 'vorschlag' | 'herkunft'>, start?: Pick<Aufteilung, 'teile'> | null): PlanHerkunft {
+  if (a.herkunft && PLAN_HERKUNFT.includes(a.herkunft)) return a.herkunft
+  if (a.vorschlag) return 'vorschlag'
+  return start && JSON.stringify(a.teile) === JSON.stringify(start.teile) ? 'start' : 'hand'
+}
 
 export const TEIL_ARTEN: TeilArt[] = ['Trottoir', 'Haltestelle', 'Gruen', 'Parkierung', 'Veloabstellplatz', 'Parklet', 'Sicherheitsstreifen', 'Velostreifen',
   'Pfosten', 'Radweg', 'Trennstreifen', 'Fahrspur', 'Gemeinsam', 'Kernfahrbahn', 'Velostrasse', 'Tram', 'Mittelinsel',
@@ -301,6 +323,21 @@ export const parkTiefeVorbelegt = (parkart: 'schraeg' | 'quer', winkel?: ParkWin
 const parkName = (t: Teil) => (t.parkart === 'schraeg' && t.winkel ? `Schrägparkierung ${t.winkel}° (Autos)` : PARKART_LABEL[t.parkart!])
 export const teilName = (t: Teil): string => (t.art === 'Parkierung' && t.parkart ? parkName(t) : TEIL_LABEL[t.art])
   + (t.trottoirniveau ? ', auf Trottoirniveau' : '') + (t.versetzt ? ', versetzt' : '')
+// Parkfelder eines Elements Parkierung am AV-Bord (Teil.parkFeld, seit 14.11.2026): «Parkfelder 1,80 m erfasst, 1,90 m angesetzt»; mit
+// Ergänzung der Hinweis auf die Rechenannahme, in einer Planung mit anderer Breite «heute» (die Planbreite steht im Element). '' ohne.
+export function parkFeldText(t: Pick<Teil, 'art' | 'breite' | 'parkFeld'>): string {
+  const f = t.art === 'Parkierung' ? t.parkFeld : undefined
+  if (!f) return ''
+  const heute = Number.isFinite(t.breite) && Math.abs(t.breite - f.angesetzt) > 0.005 ? ' heute' : ''
+  const ergaenzt = f.angesetzt - f.erfasst > 0.005 ? ` (${numDE(f.angesetzt - f.erfasst, 2)} m zur Fahrbahn hin ergänzt, Rechenannahme)` : ''
+  return `Parkfelder${heute} ${parkMassText(f.erfasst, f.angesetzt)}${ergaenzt}`
+}
+// Elemente Parkierung mit Parkfeldern am AV-Bord je Seite (das erste der Seite; Seite nach der Lage zur Fahrbahnmitte, linksDerMitte)
+export function parkFeldJeSeite(teile: Teil[]): { A?: Teil; B?: Teil } {
+  const links = linksDerMitte(teile), aus: { A?: Teil; B?: Teil } = {}
+  teile.forEach((t, i) => { if (t.art === 'Parkierung' && t.parkFeld) aus[links[i] ? 'B' : 'A'] ??= t })
+  return aus
+}
 
 // Summe der Fahrbahn-Teile und Rest gegenüber dem verfügbaren Mass (negativ = Fehlmass).
 // Bilanz über den ganzen Querschnitt: Verfügbar sind die Fahrbahn
@@ -674,7 +711,7 @@ export function startAufteilung(s: Section, stadt: Stadt = 'bern', breiten?: Par
   let a = mitMarkierung(startAufteilungRoh(s, stadt, breiten), s)
   // Haltestelleninsel: die Insel liegt ausserhalb der Fahrbahn (bis zur Insel); ein Fahrstreifen dahinter (HS 5) zählt zur Fahrbahn;
   // hinter einem Perron (Helvetiaplatz) liegt eine zweite Strasse, die nicht zum Abschnitt gehört. Auch auf der Einbahn (seit 23.10.2026).
-  const hsi = !s.querschnittHeute ? s.haltestelleninsel : undefined
+  const hsi = !s.querschnittHand ? s.haltestelleninsel : undefined
   if (hsi) a = { ...a, seitenraum: Number.isFinite(a.seitenraum ?? NaN) ? Math.round((a.seitenraum! + auf5cm(hsi.insel)) * 100) / 100 : a.seitenraum,
     fahrbahn: hsi.aussen < HS_UMFAHRUNG_MAX_M || hsi.perron ? a.fahrbahn : Math.round((a.fahrbahn + auf5cm(hsi.aussen)) * 100) / 100 }
   return s.gesamtbreite != null && Number.isFinite(a.fahrbahn) ? { ...a, seitenraum: Math.max(0, Math.round((s.gesamtbreite - a.fahrbahn) * 100) / 100) } : a
@@ -683,7 +720,7 @@ export function startAufteilung(s: Section, stadt: Stadt = 'bern', breiten?: Par
 // verteilt, obwohl die eine Spur Richtung B breiter ist): Passt die Zahl der erkannten Stücke zu den Fahrbahnelementen der
 // Ausgangslage (ohne versetzte, ohne Parkierung auf Trottoirniveau, ohne Mittelinsel), bekommen sie die Breiten der Stücke in der
 // Reihenfolge von links nach rechts. Ein von Hand eingetragener oder gemessener Velostreifen am Rand behält seine Breite; der
-// Unterschied geht an das Element daneben. Nicht bei einem von Hand aufgenommenen Querschnitt (querschnittHeute).
+// Unterschied geht an das Element daneben. Nicht bei einem von Hand aufgenommenen Querschnitt (querschnittHand des Segments).
 // Plausible Breite je Element (sonst ist eher eine Linie falsch erkannt oder verpasst; Kirchenfeldstrasse 307351482: «Radstreifen» 3,26 m)
 const MK_PLAUSIBEL: Partial<Record<TeilArt, [number, number]>> = {
   Velostreifen: [1.0, 2.6], Fahrspur: [2.5, 5.5], Tram: [2.8, 5.5], Gemeinsam: [3.0, 7.5], Parkierung: [1.5, 2.6], Umweltspur: [3.0, 5.5],
@@ -718,8 +755,24 @@ function markierungBreiten(s: Section, fb: Teil[]): { breiten: number[] | null; 
     unplausibel: `${TEIL_LABEL[fb[falsch].art]} ${String(br[falsch]).replace('.', ',')} m` }
   return { breiten: br, erkannt: fb.length, querschnitte: passend.length, ...(parkOhneLinie ? { parkOhneLinie } : {}) }
 }
+// Statusmeldung in Schritt 1, wenn die Luftbild-Stücke nicht zu den Fahrbahnelementen passen (seit 11.11.2026 ausformuliert;
+// vorher «Im Luftbild 1, 1, 1, 1, 1, 1 Stücke je Querschnitt erkannt», was ohne Kenntnis des Verfahrens unverständlich war).
+// stuecke: Zahl der Stücke je gelesenem Querschnitt; beide: zwei Luftbilder je Stelle (Bern); fb: die Fahrbahnelemente der
+// Ausgangslage mit ihren angenommenen Breiten.
+export function markierungStatusText(stuecke: number[], beide: boolean, fb: Teil[]): string {
+  const n = stuecke.length, stellen = beide ? Math.round(n / 2) : n
+  const wo = `An ${n} Querschnitt${n === 1 ? '' : 'en'}${beide ? ` (${stellen} Stelle${stellen === 1 ? '' : 'n'}, je 2 Luftbilder)` : ''}`
+  const linien = stuecke.map(x => Math.max(0, x - 1)), lmin = Math.min(...linien), lmax = Math.max(...linien)
+  const gefunden = lmax === 0 ? `${wo} wurden keine Linien erkannt: die Fahrbahn ist jeweils ein Stück.`
+    : `${wo} wurden ${lmin === lmax ? `${lmax}` : `${lmin} bis ${lmax}`} Linien erkannt (${stuecke.join(', ')} Stücke), aber an keinem passt die Zahl zu den Elementen.`
+  const m = (v: number) => (Number.isFinite(v) ? `${v.toFixed(2).replace('.', ',')} m` : 'offen')
+  const namen = fb.map(t => TEIL_LABEL[t.art]).join(', ')
+  const breiten = fb.map(t => `${TEIL_LABEL[t.art]} ${m(t.breite)}`).join(', ')
+  return `${gefunden} Die Ausgangslage hat ${fb.length} Fahrbahnelement${fb.length === 1 ? '' : 'e'} (${namen}); die Breiten sind darum Annahmen: ${breiten}. `
+    + 'Mögliche Gründe: Parkfelder ohne Randlinie, Linien im Schatten oder verdeckt, oder Parkierung bzw. Velostreifen sind im Reiter «Bewerten» anders erfasst als vor Ort.'
+}
 export function markierungPasst(s: Section, a: Aufteilung): { passt: boolean; erkannt: number; erwartet: number; querschnitte: number; unplausibel?: string; parkOhneLinie?: 'a' | 'b' } | null {
-  if (!s.markierung || s.querschnittHeute) return null
+  if (!s.markierung || s.querschnittHand) return null
   const fb = a.teile.filter(t => istFahrbahnTeil(t) && !t.versetzt)
   const r = markierungBreiten(s, fb)
   return { passt: !!r.breiten, erkannt: r.erkannt, erwartet: fb.length, querschnitte: r.querschnitte, ...(r.unplausibel ? { unplausibel: r.unplausibel } : {}),
@@ -731,7 +784,7 @@ export const VELOSTREIFEN_UEBLICH = [1.5, 1.8, 2.0, 2.2, 2.5]
 const uebliches = (m: number): number => VELOSTREIFEN_UEBLICH.reduce((best, x) => (Math.abs(x - m) < Math.abs(best - m) ? x : best))
 const SPUR_ARTEN = new Set<TeilArt>(['Fahrspur', 'Tram', 'Gemeinsam', 'Kernfahrbahn', 'Umweltspur'])
 function mitMarkierung(a: Aufteilung, s: Section): Aufteilung {
-  if (!s.markierung || s.querschnittHeute) return a
+  if (!s.markierung || s.querschnittHand) return a
   const r = markierungBreiten(s, a.teile.filter(t => istFahrbahnTeil(t) && !t.versetzt))
   if (!r.breiten) return a
   const br = [...r.breiten]
@@ -766,9 +819,10 @@ function mitMarkierung(a: Aufteilung, s: Section): Aufteilung {
   return { ...a, teile }
 }
 function startAufteilungRoh(s: Section, stadt: Stadt, breiten?: Partial<Record<IstFuehrungsform, BreitenSoll>>): Aufteilung {
-  // Von Hand am Luftbild aufgenommen: dieser Querschnitt ist die Ausgangslage
-  if (s.querschnittHeute) {
-    const q = s.querschnittHeute
+  // Von Hand aufgenommen (Querschnitt von heute des Segments, seit 14.11.2026 nur noch je Segment): dieser Querschnitt ist die
+  // Ausgangslage
+  if (s.querschnittHand) {
+    const q = s.querschnittHand
     return { fahrbahn: q.fahrbahn, teile: q.teile.map(t => ({ ...t })), seitenraum: q.seitenraum,
       ...(s.fussnetzGeoportal ? { fussnetz: s.fussnetzGeoportal, fussnetzQuelle: 'geoportal' as const } : {}) }
   }
@@ -777,13 +831,22 @@ function startAufteilungRoh(s: Section, stadt: Stadt, breiten?: Partial<Record<I
   const pBreite = vorgabe('Parkierung', stadt)!.wert
   // Schräg- und Querparkierung mit der Tiefe aus den Parkfeldern (parkierungTiefe); Längsparkierung mit der Vorgabe
   const quer = (seite: 'a' | 'b') => { const pt = s.parkTiefe?.[seite]; return pt && pt.art !== 'laengs' ? pt : undefined }
+  // Längsparkierung aus den Parkfeldern am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): die angesetzte Breite nach der Parkregel
+  // (Feld schmaler als die Regelbreite, Bern 1,90 m: zur Fahrbahn hin ergänzt; breitere Felder bleiben), dazu die erfasste Feldtiefe
+  // (parkFeld); ohne Felder am Bord wie bisher die Vorgabe
+  const laengsAmBord = (seite: 'a' | 'b') => {
+    const pt = s.parkTiefe?.[seite]
+    return pt && pt.art === 'laengs' && pt.angesetzt != null && Number.isFinite(pt.angesetzt) && pt.angesetzt > 0 && Number.isFinite(pt.tiefe)
+      ? { erfasst: pt.tiefe, angesetzt: pt.angesetzt } : undefined
+  }
   const parkTeil = (seite: 'a' | 'b', trottoirniveau: boolean): Teil => {
-    const pt = quer(seite)
-    return { art: 'Parkierung', breite: pt?.tiefe ?? pBreite, ...(pt ? { parkart: pt.art as 'schraeg' | 'quer' | 'tief' } : {}),
+    const pt = quer(seite), lb = laengsAmBord(seite)
+    return { art: 'Parkierung', breite: pt?.tiefe ?? lb?.angesetzt ?? pBreite, ...(pt ? { parkart: pt.art as 'schraeg' | 'quer' | 'tief' } : {}),
+      ...(lb && !pt ? { parkFeld: lb } : {}),
       ...(pt?.winkel ? { winkel: pt.winkel } : {}), ...(pt?.angenommen ? { angenommen: true } : pt ? { tiefeGemessen: true } : {}), ...(trottoirniveau ? { trottoirniveau: true } : {}),
       ...(versetzt === seite ? { versetzt: true } : {}) }
   }
-  const pTiefe = (seite: 'a' | 'b') => quer(seite)?.tiefe ?? pBreite
+  const pTiefe = (seite: 'a' | 'b') => quer(seite)?.tiefe ?? laengsAmBord(seite)?.angesetzt ?? pBreite
   const parkHat = (f: Seite) => f.parkenRechts === 'ja' && f.ist !== 'Radweg strassenbegleitend / Geschützter Radstreifen'
   // Velo- und Motorradfelder (s.zweirad, Bern, seit 23.10.2026): wo keine Autoparkierung steht, als Zweiradabstellplatz am
   // Rand, mit der gemessenen Tiefe; auf der Trottoirfläche als «auf Trottoirniveau» (ausserhalb der Fahrbahn)
@@ -922,8 +985,9 @@ function startAufteilungRoh(s: Section, stadt: Stadt, breiten?: Partial<Record<I
   const belegt = [...links, ...rechts].filter(t => istFahrbahnTeil(t) && !t.versetzt && !hsiStreifen.has(t)).reduce((m, t) => m + (Number.isFinite(t.breite) ? t.breite : 0), 0)
   const rest = Number.isFinite(s.fahrbahnbreite) ? Math.max(0, s.fahrbahnbreite - belegt) : NaN
   // Mittelinsel aus der AV (Teil der Fahrbahn): Ausgangslage im Querschnitt durch die
-  // Insel — Fahrbahn von Bord zu Bord samt Insel, je eine Fahrspur links und rechts davon
-  const mi = inselImQuerschnitt(s) ? s.mittelinsel : null
+  // Insel — Fahrbahn von Bord zu Bord samt Insel, je eine Fahrspur links und rechts davon. Seit 14.11.2026 nicht mehr für eine
+  // Schutzinsel (bis SCHUTZINSEL_MAX_M): sie ist eine punktuelle Engstelle, der Normalquerschnitt hat die Fahrbahn des Medians
+  const mi = inselImNormalquerschnitt(s) ? s.mittelinsel : null
   if (mi && s.richtung === 'beide' && seiteA(s).ist !== 'Velostrasse') {
     const fb = mi.fahrbahn
     const jeSpur = auf5cm(Math.max(0, fb - belegt - mi.breite) / nSpuren)
@@ -956,6 +1020,20 @@ export const inselImQuerschnitt = (s: Section): boolean => {
   const mi = s.mittelinsel
   return !!mi && !(Number.isFinite(s.fahrbahnbreite) && mi.fahrbahn - mi.breite > s.fahrbahnbreite + INSEL_AUFWEITUNG_MAX_M)
 }
+// ── Schutzinsel als punktuelle Engstelle (seit 14.11.2026, Plan Ablauf Bestand/Planung K1, Entscheide 1 und 2) ──
+// Eine Insel bis SCHUTZINSEL_MAX_M Länge (Fussgänger-Schutzinsel, typisch 6 bis 12 m am Fussgängerstreifen; Annahme: auch unter
+// 6 m, sonst wirkte eine kleinere Insel stärker als eine Schutzinsel) gehört nicht zum Normalquerschnitt: Ausgangslage, Vorschlag,
+// Konzept und Planung je Segment rechnen mit der Fahrbahn des Medians ohne sie; Kernfahrbahn und Velostrasse bleiben erlaubt.
+// Die Insel steht als Engstelle mit der Restbreite je Richtung im Segment (segmentplanung.ts, inselnImSegment). Bis zum 13.11.2026
+// bestimmte die längste Insel eines Abschnitts (auch eine 7 m kurze) seinen ganzen Querschnitt (Laubeggstrasse: Fahrbahn 8,00 statt
+// 9,80 m, kein Vorschlag). Längere Inseln bleiben im Querschnitt wie bisher (inselImQuerschnitt); ebenso eine Insel, die ein von
+// Hand aufgenommener Querschnitt eines Segments (querschnittHand) als Element führt. Die Bewertung (Note) ist davon nicht berührt.
+export const SCHUTZINSEL_MAX_M = 12
+export const istSchutzinsel = (mi: { laenge: number } | null | undefined): boolean =>
+  !!mi && Number.isFinite(mi.laenge) && mi.laenge <= SCHUTZINSEL_MAX_M + 1e-9
+// Mittelinsel im Normalquerschnitt: wie inselImQuerschnitt, aber ohne Schutzinsel (ausser von Hand im Querschnitt aufgenommen)
+export const inselImNormalquerschnitt = (s: Section): boolean => inselImQuerschnitt(s)
+  && (!istSchutzinsel(s.mittelinsel) || !!s.querschnittHand?.teile.some(t => t.art === 'Mittelinsel'))
 
 // ── Haltestelle einfügen (seit 20.10.2026): Querschnitte HS 1, 2, 4, 5 des Masterplans auf einer Seite ──
 // Ersetzt auf der Seite alles zwischen Rand und Fahrbahnmitte (Fahrspuren, Tram, Kern, Mittelinsel bleiben) durch die

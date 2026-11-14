@@ -16,6 +16,7 @@
 import type { AvFlaeche } from './av'
 import type { P } from './lv95'
 import { parkAnteile, verdichten } from './parkierung'
+import type { ParkAmBord } from './parkAmBord'
 
 export interface Kante { a: P; b: P }
 
@@ -173,7 +174,11 @@ function strahl(p: P, d: P, kanten: Kante[], maxM: number): number {
   return best
 }
 
-export interface Fahrbahnbreite { median: number; min: number; max: number; n: number }
+// minS (seit 13.11.2026): Station der schmalsten Stelle [m] entlang der Achse ab ihrem Anfang (bei mehreren Achsen je Achse
+// ab deren Anfang), für die Platzprüfung je Segment mit der schmalsten Stelle (segmentwerte.ts, segmentplanung.ts)
+// messung (seit 13.11.2026, Plan AV-Geometrie A3): 'bord' = aus den Querschnitten des Bordmodells (messquerschnitt.ts, alle 1 m
+// senkrecht zum gemessenen Bord), 'osm' = Rückfall quer zur OSM-Achse (diese Datei, «aus OSM geschätzt»); fehlt = 'osm'
+export interface Fahrbahnbreite { median: number; min: number; max: number; n: number; minS?: number; messung?: 'bord' | 'osm' }
 
 function median(werte: number[]): number {
   const s = [...werte].sort((x, y) => x - y), m = Math.floor(s.length / 2)
@@ -250,13 +255,17 @@ function bisBord(p: P, d: P, kanten: Kante[], aufStrasse: Test, aufInsel: Test):
 // achsen: Geometrien der Segmente des Abschnitts in LV95 (je eine Polylinie).
 export function fahrbahnbreite(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen)): Fahrbahnbreite | null {
   const werte: number[] = []
+  let minS: number | undefined, minW = Infinity
   const aufStrasse = flaechenTest(flaechen, 'Strasse_Weg'), aufInsel = kurzeInselTest(flaechen)
-  for (const { p, links, rechts } of querschnitte(achsen, flaechen)) {
+  for (const { p, links, rechts, s } of querschnitte(achsen, flaechen)) {
     const w = bisBord(p, links, kanten, aufStrasse, aufInsel) + bisBord(p, rechts, kanten, aufStrasse, aufInsel)
-    if (Number.isFinite(w) && w >= BREITE_MIN_M && w <= BREITE_MAX_M) werte.push(w)
+    if (Number.isFinite(w) && w >= BREITE_MIN_M && w <= BREITE_MAX_M) {
+      werte.push(w)
+      if (w < minW) { minW = w; minS = s }
+    }
   }
   if (werte.length < 3) return null
-  return { median: median(werte), min: Math.min(...werte), max: Math.max(...werte), n: werte.length }
+  return { median: median(werte), min: Math.min(...werte), max: Math.max(...werte), n: werte.length, ...(minS != null ? { minS } : {}) }
 }
 
 // ── Trottoirbreiten aus der AV (seit 16.10.2026, Aufteilung planen) ──────
@@ -281,6 +290,10 @@ const GRUEN_ARTEN = ['Gartenanlage', 'uebrige_humusierte', 'Acker_Wiese_Weide']
 const BANKETT_MAX_M = 1.5
 
 export interface Trottoirbreiten { links: number | null; rechts: number | null; gruen?: { links: number | null; rechts: number | null } }
+// Strahl ab dem Bord je Seite (seit 13.11.2026, Plan AV-Geometrie A3): Bordpunkt und Richtung nach aussen (Einheitsvektor); null =
+// an diesem Querschnitt kein Bord der Seite (zählt nicht). Bisher immer quer zur OSM-Achse (querschnitte, bisBord); aus dem
+// Bordmodell (messquerschnitt.trottoirStrahlen) senkrecht zum gemessenen Bord der Seite.
+export interface TrottoirStrahl { links: { bord: P; d: P } | null; rechts: { bord: P; d: P } | null }
 
 // Alle Abstände entlang d, an denen der Strahl ab p eine Kante der Ringe schneidet (aufsteigend).
 function schnitte(p: P, d: P, ringe: P[][][], maxM: number): number[] {
@@ -298,8 +311,10 @@ function schnitte(p: P, d: P, ringe: P[][][], maxM: number): number[] {
 
 // zuschlag: je Seite so viel breiter als TROTTOIR_MAX_M darf das Trottoir sein (Parkierung auf dem Trottoir: Neubrückstrasse,
 // 21.10.2026, 8,7 und 8,9 m Trottoir samt Parkfeldern galten als «Platz»)
+// strahlen (seit 13.11.2026, A3): Strahlen ab dem gemessenen Bord (trottoirbreitenAusStrahlen); ohne sie wie bisher die Querschnitte
+// quer zur Achse mit dem Strahl bis zur Bordsteinkante
 export function trottoirbreiten(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen),
-  zuschlag: { links?: number; rechts?: number } = {}): Trottoirbreiten {
+  zuschlag: { links?: number; rechts?: number } = {}, strahlen?: readonly TrottoirStrahl[]): Trottoirbreiten {
   const aufStrasse = flaechenTest(flaechen, 'Strasse_Weg'), aufInsel = kurzeInselTest(flaechen)
   const trottoirs = flaechen.filter(f => f.art === 'Trottoir').map(f => ({ f, box: box(f.ringe) }))
   const gruene = flaechen.filter(f => GRUEN_ARTEN.includes(f.art)).map(f => ({ f, box: box(f.ringe) }))
@@ -309,14 +324,18 @@ export function trottoirbreiten(achsen: P[][], flaechen: AvFlaeche[], kanten: Ka
   const aufBankett = (p: P) => bankette.some(s => inBox(p, s.box) && imPolygon(p, s.f.ringe))
   const seite = { links: { n: 0, werte: [] as number[], mitGruen: [] as [number, number][] },
     rechts: { n: 0, werte: [] as number[], mitGruen: [] as [number, number][] } }
-  for (const q of querschnitte(achsen, flaechen)) {
+  // über eine Mittel- oder Schutzinsel hinweg bis zum Bord (wie die Fahrbahnbreite; seit 21.10.2026), ausser die Strahlen kommen vom
+  // Bordmodell (strahlen)
+  const quellen: readonly TrottoirStrahl[] = strahlen ?? querschnitte(achsen, flaechen).map(q => {
+    const je = (d: P) => { const t = bisBord(q.p, d, kanten, aufStrasse, aufInsel); return Number.isFinite(t) ? { bord: [q.p[0] + d[0] * t, q.p[1] + d[1] * t] as P, d } : null }
+    return { links: je(q.links), rechts: je(q.rechts) }
+  })
+  for (const q of quellen) {
     for (const k of ['links', 'rechts'] as const) {
-      const d = q[k]
+      const x = q[k]
+      if (!x) continue
+      const { bord, d } = x
       const MAX = TROTTOIR_MAX_M + (zuschlag[k] ?? 0)
-      // über eine Mittel- oder Schutzinsel hinweg bis zum Bord (wie die Fahrbahnbreite; seit 21.10.2026)
-      const t = bisBord(q.p, d, kanten, aufStrasse, aufInsel)
-      if (!Number.isFinite(t)) continue
-      const bord: P = [q.p[0] + d[0] * t, q.p[1] + d[1] * t]
       const bei = (s: number): P => [bord[0] + d[0] * s, bord[1] + d[1] * s]
       seite[k].n++
       // Bankett (schmaler befestigter Streifen) direkt hinter dem Bord, dahinter das Trottoir: zählt zum Trottoir
@@ -376,6 +395,10 @@ export function trottoirbreiten(achsen: P[][], flaechen: AvFlaeche[], kanten: Ka
   const l = wert(seite.links), r = wert(seite.rechts)
   return { links: l.tr, rechts: r.tr, ...(l.gr != null || r.gr != null ? { gruen: { links: l.gr, rechts: r.gr } } : {}) }
 }
+// Trottoirbreiten aus Strahlen ab dem gemessenen Bord (seit 13.11.2026, Plan AV-Geometrie A3): dieselbe Auswertung wie
+// trottoirbreiten (Bankett, Grünstreifen, Zuschlag für Parkierung auf dem Trottoir, Anteil und Median je Seite)
+export const trottoirbreitenAusStrahlen = (strahlen: readonly TrottoirStrahl[], flaechen: AvFlaeche[], zuschlag: { links?: number; rechts?: number } = {}): Trottoirbreiten =>
+  trottoirbreiten([], flaechen, [], zuschlag, strahlen)
 
 // ── Parkierung auf Trottoirniveau (seit 17.10.2026, Beispiel Kanzleistrasse Zürich) ──────────
 // Manche Längsparkierung liegt hinter dem Randstein auf der Fläche, die die AV als «Trottoir» führt.
@@ -384,10 +407,17 @@ export function trottoirbreiten(achsen: P[][], flaechen: AvFlaeche[], kanten: Ka
 // Fläche mindestens zur Hälfte (Schwerpunkt) auf einer Trottoirfläche, steht die Parkierung dieser
 // Seite auf Trottoirniveau. Felder neben den Achsenenden (Querstrassen) zählen nicht. Die Seite folgt
 // der Achse: links bzw. rechts in Linienrichtung, wie bei den Querschnitten.
+// Seit 14.11.2026 (Plan AV-Geometrie A4) für Felder mit Lage am AV-Bord (amBord, parkAmBord.ts; Achsen dann in Richtung der Seite A):
+// Seite nach der Fahrbahnmitte zwischen den Bordpunkten (A = rechts), auf Trottoirniveau = jenseits des Bords (lage 'trottoir'); Felder
+// ausserhalb des Querschnitts (Seitenstrasse, Platz) und über der Fahrbahnmitte zählen nicht. Ohne amBord wie bisher.
 const PARK_SEITE_M = 9            // wie PARK_MAX_M (parkierung.ts, Vorbelegung «Parkierung rechts»)
 const PARK_TROTTOIR_ANTEIL = 0.5
+// Seite eines Felds am AV-Bord in der Sprache dieser Funktionen: A rechts, B links (Achse in Richtung A); null = zählt nicht
+// (keine Seite oder ausserhalb des Querschnitts); undefined = ohne Lage am Bord (wie bisher quer zur Achse)
+const seiteAmBord = (b: ParkAmBord | undefined): 'links' | 'rechts' | null | undefined =>
+  !b ? undefined : !b.seite || b.lage === 'ausserhalb' ? null : b.seite === 'A' ? 'rechts' : 'links'
 
-export function parkierungAufTrottoir(achsen: P[][], flaechen: AvFlaeche[], park: { ringe: P[][] }[]): { links: boolean; rechts: boolean } {
+export function parkierungAufTrottoir(achsen: P[][], flaechen: AvFlaeche[], park: { ringe: P[][]; amBord?: ParkAmBord }[]): { links: boolean; rechts: boolean } {
   const trottoirs = flaechen.filter(f => f.art === 'Trottoir').map(f => ({ f, box: box(f.ringe) }))
   const aufTrottoir = (p: P) => trottoirs.some(s => inBox(p, s.box) && imPolygon(p, s.f.ringe))
   const summe = { links: { tr: 0, alle: 0 }, rechts: { tr: 0, alle: 0 } }
@@ -410,8 +440,11 @@ export function parkierungAufTrottoir(achsen: P[][], flaechen: AvFlaeche[], park
       }
     }
     if (best > PARK_SEITE_M || !innen || !gewicht) continue
+    const sb = seiteAmBord(f.amBord)
+    if (sb === null) continue
+    if (sb) seite = sb
     summe[seite].alle += gewicht
-    if (aufTrottoir(c)) summe[seite].tr += gewicht
+    if (f.amBord ? f.amBord.lage === 'trottoir' : aufTrottoir(c)) summe[seite].tr += gewicht
   }
   const ja = (x: { tr: number; alle: number }) => x.alle > 0 && x.tr >= PARK_TROTTOIR_ANTEIL * x.alle
   return { links: ja(summe.links), rechts: ja(summe.rechts) }
@@ -433,7 +466,12 @@ export function parkierungAufTrottoir(achsen: P[][], flaechen: AvFlaeche[], park
 export type ParkTiefeArt = 'laengs' | 'schraeg' | 'quer' | 'tief'
 // winkel: Schrägparkierung 45° oder 60° nach der Länge je Feld (seit 20.10.2026); fehlt = Winkel offen (Zürich)
 export type ParkWinkel = 45 | 60
-export interface ParkTiefe { tiefe: number; art: ParkTiefeArt; winkel?: ParkWinkel; angenommen?: boolean }
+// Seit 14.11.2026 (Plan AV-Geometrie A4) mit den Feldern am AV-Bord (amBord): bord = Seite und Tiefe aus den Feldern am Bord (Tiefe
+// quer zur Längsrichtung des Felds, das höchstens 20° schräg zum Bord liegt; parkregel.parkMasse); angesetzt (nur art 'laengs') = die
+// Breite nach der Parkregel (Feld schmaler als die Regelbreite, Bern 1,90 m: zur Fahrbahn hin auf sie ergänzt; breitere bleiben), als
+// längengewichteter Median wie die Tiefe. tiefe bleibt die erfasste Feldtiefe: «1,80 m erfasst, 1,90 m angesetzt». Fehlt angesetzt,
+// gilt für die Längsparkierung wie bisher die Vorgabe der Stadt (aufteilung.startAufteilung).
+export interface ParkTiefe { tiefe: number; art: ParkTiefeArt; winkel?: ParkWinkel; angenommen?: boolean; angesetzt?: number; bord?: boolean }
 const TIEF_AB_M = 2.6
 const SCHRAEG_AB_M = 2.85
 const WINKEL45_AB_M = 3.2     // zwischen schräg 60° (2,90 m) und 45° (3,55 m je Feld)
@@ -459,9 +497,13 @@ export function bandBreite(r: P[]): { breite: number; laenge: number } | null {
 // Tiefe der Schrägparkierung je Winkel (Normalien Stadt Bern 2.10.22)
 export const PARK_WINKEL_TIEFE: Record<ParkWinkel, number> = { 45: 4.9, 60: 5.25 }
 
-export function parkierungTiefe(achsen: P[][], park: { ringe: P[][]; art?: 'laengs' | 'schraeg' | 'quer'; symbol?: boolean; anzahl?: number }[]):
+// Seit 14.11.2026 (Plan AV-Geometrie A4): Felder mit Lage am AV-Bord (amBord) zählen auf der Seite nach der Fahrbahnmitte, ihre Tiefe ist
+// die erfasste Feldtiefe der Parkregel (katasterBreite, statt der Ausdehnung quer zum nächsten Achsstück), dazu die angesetzte Breite
+// (ParkTiefe.angesetzt); Felder ausserhalb des Querschnitts und über der Fahrbahnmitte zählen nicht. Felder mit unklarer Geometrie
+// (Parkregel 'unklar': nicht länglich oder konvex, Seite unklar) und ohne amBord wie bisher.
+export function parkierungTiefe(achsen: P[][], park: { ringe: P[][]; art?: 'laengs' | 'schraeg' | 'quer'; symbol?: boolean; anzahl?: number; amBord?: ParkAmBord }[]):
   { links?: ParkTiefe; rechts?: ParkTiefe } {
-  const je: Record<'links' | 'rechts', { tiefe: number; laenge: number; art?: 'laengs' | 'schraeg' | 'quer'; symbol?: boolean; anzahl?: number }[]> = { links: [], rechts: [] }
+  const je: Record<'links' | 'rechts', { tiefe: number; laenge: number; art?: 'laengs' | 'schraeg' | 'quer'; symbol?: boolean; anzahl?: number; angesetzt?: number; bord?: boolean }[]> = { links: [], rechts: [] }
   for (const f of park) {
     const r = f.ringe[0]
     if (!r || r.length < 3) continue
@@ -478,16 +520,25 @@ export function parkierungTiefe(achsen: P[][], park: { ringe: P[][]; art?: 'laen
       }
     }
     if (!seg || best > PARK_SEITE_M || !innen) continue
+    const sb = seiteAmBord(f.amBord)
+    if (sb === null) continue
+    if (sb) seite = sb
     const de = seg[1][0] - seg[0][0], dn = seg[1][1] - seg[0][1], l = Math.hypot(de, dn)
     const n: P = [-dn / l, de / l], d: P = [de / l, dn / l]
     const quer = r.map(p => p[0] * n[0] + p[1] * n[1]), laengs = r.map(p => p[0] * d[0] + p[1] * d[1])
     let tiefe = Math.max(...quer) - Math.min(...quer), laenge = Math.max(...laengs) - Math.min(...laengs)
+    // am Bord mit auswertbarer Geometrie: erfasste Feldtiefe und angesetzte Breite der Parkregel
+    const pr = f.amBord?.pruefung
+    if (pr && pr.status !== 'unklar' && pr.katasterBreite != null && pr.katasterBreite <= PARK_TIEF_MAX_M) {
+      je[seite].push({ tiefe: pr.katasterBreite, laenge, art: f.art, symbol: f.symbol, anzahl: f.anzahl, angesetzt: pr.pruefBreite ?? pr.katasterBreite, bord: true })
+      continue
+    }
     if (tiefe > PARK_TIEF_MAX_M && !f.symbol) {   // gekrümmte Reihe: Breite des Bandes
       const b = bandBreite(r)
       if (!b || b.breite > PARK_TIEF_MAX_M) continue
       tiefe = b.breite; laenge = b.laenge
     }
-    je[seite].push({ tiefe, laenge, art: f.art, symbol: f.symbol, anzahl: f.anzahl })
+    je[seite].push({ tiefe, laenge, art: f.art, symbol: f.symbol, anzahl: f.anzahl, ...(f.amBord ? { bord: true } : {}) })
   }
   const auswerten = (xs: typeof je.links): ParkTiefe | undefined => {
     if (!xs.length) return undefined
@@ -502,18 +553,31 @@ export function parkierungTiefe(achsen: P[][], park: { ringe: P[][]; art?: 'laen
     const tief = flaechen.filter(x => x.tiefe >= TIEF_AB_M), flach = flaechen.filter(x => x.tiefe < TIEF_AB_M)
     const summe = (ys: typeof xs) => ys.reduce((m, y) => m + y.laenge, 0)
     const gruppe = summe(tief) > summe(flach) ? tief : flach
-    const sortiert = [...gruppe].sort((a, b) => a.tiefe - b.tiefe), halb = summe(gruppe) / 2
-    let acc = 0, wert = sortiert[sortiert.length - 1].tiefe
-    for (const y of sortiert) { acc += y.laenge; if (acc >= halb) { wert = y.tiefe; break } }
-    if (gruppe !== tief) return { tiefe: Math.round(wert * 20) / 20, art: 'laengs' }
+    // längengewichteter Median eines Werts über ys
+    const median = (ys: typeof xs, v: (y: typeof xs[number]) => number): number => {
+      const sortiert = [...ys].sort((a, b) => v(a) - v(b)), halb = summe(ys) / 2
+      let acc = 0, w = v(sortiert[sortiert.length - 1])
+      for (const y of sortiert) { acc += y.laenge; if (acc >= halb) { w = v(y); break } }
+      return w
+    }
+    const r5 = (x: number) => Math.round(x * 20) / 20
+    const bord = gruppe.some(y => y.bord) ? { bord: true } : {}
+    // Längsparkierung mit Feldern am Bord (Parkregel auswertbar): erfasste Tiefe und angesetzte Breite aus denselben Feldern
+    const regel = gruppe.filter(y => y.angesetzt != null)
+    if (gruppe !== tief && regel.length) {
+      const erfasst = r5(median(regel, y => y.tiefe))
+      return { tiefe: erfasst, art: 'laengs', angesetzt: Math.max(erfasst, r5(median(regel, y => y.angesetzt!))), bord: true }
+    }
+    const wert = median(gruppe, y => y.tiefe)
+    if (gruppe !== tief) return { tiefe: r5(wert), art: 'laengs', ...bord }
     // schräg oder senkrecht nach der Länge je Feld (nur Reihen mit Anzahl), nach Länge gewichtet
     const mit = tief.filter(y => y.anzahl), jeFeld = (y: typeof xs[number]) => y.laenge / y.anzahl!
     const schraeg = mit.filter(y => jeFeld(y) >= SCHRAEG_AB_M)
     const art: ParkTiefeArt = !mit.length ? 'tief' : summe(schraeg) > summe(mit) / 2 ? 'schraeg' : 'quer'
-    if (art !== 'schraeg') return { tiefe: Math.round(wert * 20) / 20, art }
+    if (art !== 'schraeg') return { tiefe: r5(wert), art, ...bord }
     // Winkel der Schrägreihen nach der Länge je Feld, nach Länge gewichtet
     const winkel: ParkWinkel = summe(schraeg.filter(y => jeFeld(y) >= WINKEL45_AB_M)) > summe(schraeg) / 2 ? 45 : 60
-    return { tiefe: Math.round(wert * 20) / 20, art, winkel }
+    return { tiefe: r5(wert), art, winkel, ...bord }
   }
   return { links: auswerten(je.links), rechts: auswerten(je.rechts) }
 }
@@ -526,7 +590,9 @@ export function parkierungTiefe(achsen: P[][], park: { ringe: P[][]; art?: 'laen
 // Seite, die im Querschnitt nicht zählt: die weniger tiefe, bei gleicher Tiefe die kürzere.
 const VERSETZT_MIN_M = 10
 const VERSETZT_UEBERLAPP = 0.25
-export function parkierungVersetzt(achsen: P[][], park: { ringe: P[][] }[], tiefe: { links?: ParkTiefe; rechts?: ParkTiefe } = {}):
+// Seit 14.11.2026 (Plan AV-Geometrie A4): Felder mit Lage am AV-Bord auf ihrer Seite nach der Fahrbahnmitte; ausserhalb des Querschnitts
+// und über der Fahrbahnmitte zählen sie nicht.
+export function parkierungVersetzt(achsen: P[][], park: { ringe: P[][]; amBord?: ParkAmBord }[], tiefe: { links?: ParkTiefe; rechts?: ParkTiefe } = {}):
   'links' | 'rechts' | null {
   const belegt = { links: new Set<number>(), rechts: new Set<number>() }
   for (const f of park) {
@@ -545,6 +611,9 @@ export function parkierungVersetzt(achsen: P[][], park: { ringe: P[][] }[], tief
       }
     }
     if (!seg || best > PARK_SEITE_M) continue
+    const sb = seiteAmBord(f.amBord)
+    if (sb === null) continue
+    if (sb) seite = sb
     const de = seg[1][0] - seg[0][0], dn = seg[1][1] - seg[0][1], l = Math.hypot(de, dn)
     const st = r.map(p => s0 + ((p[0] - seg![0][0]) * de + (p[1] - seg![0][1]) * dn) / l)
     for (let m = Math.ceil(Math.min(...st)); m < Math.max(...st); m++) belegt[seite].add(m)
@@ -564,7 +633,9 @@ export function parkierungVersetzt(achsen: P[][], park: { ringe: P[][] }[], tief
 // liegen (parkierungAufTrottoir). Zählen nicht als Parkierung (kein Dooring).
 export interface Zweiradfeld { tiefe: number; art: 'velo' | 'motorrad' | 'beide'; trottoir?: boolean; anteil: number }
 export const ZWEIRAD_SCHWELLE = 0.1, ZWEIRAD_TIEFE_ANNAHME = 2.0
-export function zweiradJeSeite(achsen: P[][], flaechen: AvFlaeche[], park: { ringe: P[][]; zweirad?: 'velo' | 'motorrad' }[]):
+// Seit 14.11.2026 (Plan AV-Geometrie A4): Felder mit Lage am AV-Bord (amBord) für Tiefe und Trottoirniveau auf ihrer Seite am Bord
+// (parkierungTiefe, parkierungAufTrottoir); der Anteil der Länge bleibt quer zur Achse (parkAnteile, Punkte der Felder).
+export function zweiradJeSeite(achsen: P[][], flaechen: AvFlaeche[], park: { ringe: P[][]; zweirad?: 'velo' | 'motorrad'; amBord?: ParkAmBord }[]):
   { links?: Zweiradfeld; rechts?: Zweiradfeld } {
   const zr = park.filter(f => f.zweirad)
   if (!zr.length) return {}
@@ -589,8 +660,38 @@ export function zweiradJeSeite(achsen: P[][], flaechen: AvFlaeche[], park: { rin
 // und die Fahrbahn von Bord zu Bord samt Insel. Mehrere Inseln: die längste, mit der Anzahl.
 export interface Mittelinsel { breite: number; laenge: number; fahrbahn: number; anzahl: number }
 export function mittelinsel(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen)): Mittelinsel | null {
+  const funde = mittelinselnAlle(achsen, flaechen, kanten)
+  if (!funde.length) return null
+  const l = funde.reduce((a, b) => (b.laenge > a.laenge ? b : a))
+  const { c: _c, frei: _f, ...ohne } = l
+  return { ...ohne, anzahl: funde.length }
+}
+// Freie Breite neben einer Insel je Seite (seit 14.11.2026, Plan Ablauf Bestand/Planung K1 und Entscheid 13): Abstand der
+// Inselkante zum Bord links und rechts der Achsrichtung [m, auf Zentimeter]; massgebend je Seite das Minimum der Querschnitte
+// (n = Zahl der gemessenen Querschnitte, höchstens drei). Eine örtliche Messung: zwischen den Querschnitten (abgerundete oder
+// schräge Inselköpfe) ist die Breite nicht garantiert.
+export interface InselFrei { links: number; rechts: number; n: number }
+// Querschnitte an den Inselenden: so weit innerhalb der Insel, entlang der Achsrichtung
+export const INSEL_ENDE_INNEN_M = 0.5
+// Alle Mittelinseln an den Achsen (seit 12.11.2026, Segmenttabelle), je mit ihrem Schwerpunkt c (LV95), anzahl 0.
+// Ein Abschnitt aus mehreren Segmenten gibt am besten EINE zusammenhängende Achse (segmentwerte.ts): an den Stossstellen
+// zweier Segmente zählt eine Insel sonst als «am Achsenende» und fällt weg.
+// frei (seit 14.11.2026): die freie Breite je Seite (InselFrei), gemessen quer durch den Schwerpunkt (tL, tR wie für die
+// Fahrbahn an der Insel) und an beiden Inselenden je INSEL_ENDE_INNEN_M innerhalb, entlang der Achsrichtung d. An den Enden liegt
+// der Querschnitt auf der Geraden durch den Schwerpunkt in Richtung d; trifft er die Insel dort nicht (schräge oder seitlich
+// versetzte Insel), gilt die Sehne der Insel auf der Querlinie, die dem Punkt am nächsten liegt. Ein Ende, an dem hinter der
+// Inselkante keine Strasse liegt oder kein Bord gefunden wird, zählt nicht. Breite, Länge und Fahrbahn bleiben die des Schwerpunkts.
+// bord (seit 13.11.2026, Plan AV-Geometrie A3): Bezug zum gemessenen Bord (messquerschnitt.inselBordBezug). Damit gilt als
+// Messrichtung die örtliche Bordrichtung statt der Richtung des nächsten Achsstücks (Querschnitte senkrecht zum Bord), und die freie
+// Breite reicht von der Inselkante bis zum gemessenen Rand der Seite; wo er dort fehlt, wie bisher bis zur nächsten Bordsteinkante.
+// Eine schiefe OSM-Achse ändert so weder Inselbreite noch freie Breite.
+export interface InselBordBezug {
+  richtung: (c: P) => P | null                                   // örtliche Bordrichtung bei c (Einheitsvektor), null unbekannt
+  bisBord: (p: P, d: P, seite: 'links' | 'rechts') => number      // Abstand von p entlang d bis zum gemessenen Rand der Seite, sonst Infinity
+}
+export function mittelinselnAlle(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen), bord?: InselBordBezug): (Mittelinsel & { c: P; frei: InselFrei })[] {
   const aufStrasse = flaechenTest(flaechen, 'Strasse_Weg'), aufInsel = flaechenTest(flaechen, 'Verkehrsinsel')
-  const funde: Mittelinsel[] = []
+  const funde: (Mittelinsel & { c: P; frei: InselFrei })[] = []
   for (const f of flaechen.filter(x => x.art === 'Verkehrsinsel' && inselLaenge(x) <= MITTELINSEL_MAX_LAENGE_M)) {
     const r = f.ringe[0]
     if (!r || r.length < 3) continue
@@ -609,6 +710,9 @@ export function mittelinsel(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[
       if (!ecke) continue
       c = [ecke[0] * 0.9 + c[0] * 0.1, ecke[1] * 0.9 + c[1] * 0.1]
     }
+    // mit Bordmodell: Richtung des Bords statt der Achse (in Achsrichtung gedreht)
+    const db = bord?.richtung(c)
+    if (db) d = db[0] * d[0] + db[1] * d[1] < 0 ? [-db[0], -db[1]] : db
     const n: P = [-d[1], d[0]], m: P = [d[1], -d[0]]
     // Ränder der Insel genau an ihren Kanten (seit 21.10.2026; vorher in 5-cm-Schritten, die Breite war bis 10 cm zu gross)
     const eL = schnitte(c, n, [f.ringe], INSEL_MAX_M)[0] ?? inselEnde(c, n, 0, aufInsel)
@@ -617,16 +721,41 @@ export function mittelinsel(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[
     if (!aufStrasse([pL[0] + n[0] * SCHRITT_UEBER_M, pL[1] + n[1] * SCHRITT_UEBER_M])
       || !aufStrasse([pR[0] + m[0] * SCHRITT_UEBER_M, pR[1] + m[1] * SCHRITT_UEBER_M])) continue
     // ab knapp hinter dem Inselrand (der Rand selbst ist eine Bordkante)
-    const ab = (p: P, d: P) => strahl([p[0] + d[0] * SCHRITT_UEBER_M, p[1] + d[1] * SCHRITT_UEBER_M], d, kanten, QUER_MAX_M) + SCHRITT_UEBER_M
-    const tL = ab(pL, n), tR = ab(pR, m)
+    // mit Bordmodell bis zum gemessenen Rand der Seite (senkrecht zum Bord), sonst bzw. wo er fehlt bis zur nächsten Bordsteinkante
+    const ab = (p: P, dd: P, seite: 'links' | 'rechts') => {
+      const t = bord ? bord.bisBord(p, dd, seite) : Infinity
+      return Number.isFinite(t) && t <= QUER_MAX_M ? t : strahl([p[0] + dd[0] * SCHRITT_UEBER_M, p[1] + dd[1] * SCHRITT_UEBER_M], dd, kanten, QUER_MAX_M) + SCHRITT_UEBER_M
+    }
+    const tL = ab(pL, n, 'links'), tR = ab(pR, m, 'rechts')
     if (!Number.isFinite(tL) || !Number.isFinite(tR)) continue
     const laengs = r.map(p => p[0] * d[0] + p[1] * d[1])
+    // freie Breite je Seite: Schwerpunkt und beide Inselenden (seit 14.11.2026)
+    const fL = [tL], fR = [tR]
+    const sc = c[0] * d[0] + c[1] * d[1]
+    for (const sq of [Math.min(...laengs) + INSEL_ENDE_INNEN_M, Math.max(...laengs) - INSEL_ENDE_INNEN_M]) {
+      const q: P = [c[0] + d[0] * (sq - sc), c[1] + d[1] * (sq - sc)]
+      // Schnitte der Querlinie durch q mit dem Inselrand, vorzeichenbehaftet (+ nach links); die Sehne auf der Insel, die q am nächsten ist
+      const t = [...schnitte(q, n, [f.ringe], INSEL_MAX_M), ...schnitte(q, m, [f.ringe], INSEL_MAX_M).map(x => -x)].sort((x, y) => x - y)
+      let sehne: [number, number] | null = null, nah = Infinity
+      for (let k = 0; k + 1 < t.length; k++) {
+        const mitte = (t[k] + t[k + 1]) / 2
+        if (t[k + 1] - t[k] < 0.05 || !imPolygon([q[0] + n[0] * mitte, q[1] + n[1] * mitte], f.ringe)) continue
+        const dist = t[k] <= 0 && t[k + 1] >= 0 ? 0 : Math.min(Math.abs(t[k]), Math.abs(t[k + 1]))
+        if (dist < nah) { nah = dist; sehne = [t[k], t[k + 1]] }
+      }
+      if (!sehne) continue
+      const qL: P = [q[0] + n[0] * sehne[1], q[1] + n[1] * sehne[1]], qR: P = [q[0] + n[0] * sehne[0], q[1] + n[1] * sehne[0]]
+      if (!aufStrasse([qL[0] + n[0] * SCHRITT_UEBER_M, qL[1] + n[1] * SCHRITT_UEBER_M])
+        || !aufStrasse([qR[0] + m[0] * SCHRITT_UEBER_M, qR[1] + m[1] * SCHRITT_UEBER_M])) continue
+      const uL = ab(qL, n, 'links'), uR = ab(qR, m, 'rechts')
+      if (!Number.isFinite(uL) || !Number.isFinite(uR)) continue
+      fL.push(uL); fR.push(uR)
+    }
+    const cm = (x: number) => Math.round(x * 100) / 100
     funde.push({ breite: Math.round((eL + eR) * 20) / 20, laenge: Math.round(Math.max(...laengs) - Math.min(...laengs)),
-      fahrbahn: Math.round((eL + eR + tL + tR) * 10) / 10, anzahl: 0 })
+      fahrbahn: Math.round((eL + eR + tL + tR) * 10) / 10, anzahl: 0, c, frei: { links: cm(Math.min(...fL)), rechts: cm(Math.min(...fR)), n: fL.length } })
   }
-  if (!funde.length) return null
-  const l = funde.reduce((a, b) => (b.laenge > a.laenge ? b : a))
-  return { ...l, anzahl: funde.length }
+  return funde
 }
 
 // ── Haltestelleninsel (seit 21.10.2026, Beispiel Monbijoustrasse) ─────────────────────────────────────

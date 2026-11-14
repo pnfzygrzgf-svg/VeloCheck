@@ -25,13 +25,20 @@ import { formAnzeige, type NotenErgebnis } from './fuehrungsform'
 import { BASEL_DTV_ANNAHME } from './baselStandard'
 import {
   bilanz, bilanzText, bewerteAufteilung, mitSeitenraum, bildVon, pruefeKernfahrbahn, pruefeTeil, pruefungText, haltUmfeld, startAufteilung, umfeldVon, linksDerMitte,
-  BILD_LABEL, FUSSNETZ, FUSS_QUELLE, STANDARD_QUELLE, MARKIERUNG_LABEL, RICHTWERT_QUELLE, LICHTRAUM_QUELLE, teilName, type Aufteilung,
-  auf5cm,
+  BILD_LABEL, FUSSNETZ, FUSS_QUELLE, STANDARD_QUELLE, MARKIERUNG_LABEL, RICHTWERT_QUELLE, LICHTRAUM_QUELLE, teilName, parkFeldText, type Aufteilung,
+  auf5cm, istSchutzinsel, SCHUTZINSEL_MAX_M, herkunftVon,
 } from './aufteilung'
 import { SkizzeSvg, breiteCm, kennwerteText } from './Querschnitt'
 import { quellenFuer, quellenZeile } from './quellen'
 import { AV_FARBEN, PARK_FARBE, PARKVERBOT_FARBE } from './farben'
 import { ausschnitt, flugjahrKacheln, ladeFlugjahre, wmsBildUrl } from './kartenbild'
+import { heuteRest, heuteRestZeile, KONZEPT_HAND, type SegmentBericht } from './segmentplanung'
+import { PlanSvg, PlanTitelblock, Uebersicht, PLAN_NAME, pxJeM, planRahmen, planAusrichtungText, planQuellenKurz, Q_MAX, TITELBLOCK_ABSTAND_MM, type Massstab, type PlanDaten } from './Bestandsplan'
+import { planblattBreiteMm, planblattBreitePx, planPasstAufRolle, rollenHinweis } from './BestandBericht'
+import { luftbildFuer, type LuftbildAbgewickelt } from './bestandLuftbild'
+import { lageAbbildung, type LageAbbildung, type PlanModus } from './bestand'
+import type { LuftbildQuelle } from './markierungen'
+import { useDruckauftrag, druckRegel, RAND_MM, type Rolle } from './druck'
 
 const APP_URL = 'https://veloroutencheck.ch/'
 
@@ -187,9 +194,80 @@ export function notenHerleitung(b: NotenErgebnis | undefined, abweichung?: strin
 const formText = (f: Seite) => `${formAnzeige(f.ist) || '–'}${Number.isFinite(f.breite) ? ` ${numDE(f.breite, 2)} m` : ''}` +
   `${f.parkenRechts === 'ja' ? `, neben Parkierung${f.parkenSicherheitsstreifen ? ' mit Sicherheitsstreifen' : ''}` : ''}`
 
+// Elemente einer Planung mit der Prüfung je Element (seit 12.11.2026, Etappe E7, als Baustein: Abschnitt und je Segment)
+function ElementeTabelle({ a, sec, umfeld, rt, breiten }: {
+  a: Aufteilung; sec: Section; umfeld: ReturnType<typeof umfeldVon>; rt: Routentyp; breiten?: Parameters<typeof bewerteAufteilung>[3]
+}) {
+  return (
+    <table className="bericht-tabelle">
+      <thead><tr><th>Nr.</th><th>Element</th><th>Breite</th><th>Ergebnis</th></tr></thead>
+      <tbody>
+        {a.teile.map((t, i) => {
+          // Parkfelder am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): erfasste Feldtiefe und angesetzte Breite (parkFeldText)
+          const zusatz = [t.bild || bildVon(t) ? BILD_LABEL[bildVon(t)!] : '', t.markierung && t.markierung !== 'keine' && t.markierung in MARKIERUNG_LABEL
+            ? MARKIERUNG_LABEL[t.markierung] : '', parkFeldText(t)].filter(Boolean).join(', ')
+          return (
+            <tr key={i}>
+              <td>{i + 1}</td>
+              <td>{teilName(t)}{zusatz && <div className="klein">{zusatz}</div>}</td>
+              <td style={{ whiteSpace: 'nowrap' }}>{Number.isFinite(t.breite) ? `${numDE(t.breite, 2)} m` : '–'}
+                {t.angenommen && <div className="klein">angenommen*</div>}</td>
+              <td className="klein">{pruefungText(t, pruefeTeil(t, rt, breiten, { ...umfeld, halt: haltUmfeld(a.teile, i, sec, a), seite: linksDerMitte(a.teile)[i] ? 'B' : 'A' }))}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+// Status der Planung eines Segments im Bericht (Untertitel und Bewertungszeile)
+export function segmentStatusText(g: SegmentBericht): string {
+  switch (g.status) {
+    case 'konzept': return 'Konzept'
+    // seit 14.11.2026 (Plan Ablauf Bestand/Planung K4): das Konzept von Hand, wörtlich, mit Rest bzw. Fehlmass
+    case 'konzeptHand': return KONZEPT_HAND
+    case 'abweichung': return `Abweichung: ${g.text}${g.grund ? ` (${g.grund})` : ''}`
+    case 'hand': return `von Hand: ${g.text}`
+    default: return `offen: ${[g.hinweis, g.grund].filter(Boolean).join(' · ') || g.text || 'keine Planung möglich'}`
+  }
+}
+// Zeile «Konzept: … · Abweichungen in Segmenten 3.6, 3.7» unter dem Ergebnis (Plan 7); ohne Segmente leer
+// Seit 14.11.2026 (K4): beim Konzept von Hand «Konzept von Hand» (mit dem Vorschlag, von dem es ausging) und die Segmente mit Fehlmass
+export function konzeptZeile(a: Aufteilung, segmente: SegmentBericht[] | undefined): string {
+  if (!segmente?.length) return ''
+  if (segmente.every(g => g.status === 'offen' && !g.planung)) return 'Kein Konzept: die Planung des Abschnitts ist wie heute; je Segment nur der Querschnitt von heute.'
+  // ohne Konzept (Zustand «start»), aber mit Segmenten von Hand (seit 14.11.2026, «Von Hand anpassen» auch ohne Konzept)
+  if (a.herkunft === 'start') {
+    const nrn = segmente.filter(g => g.status === 'hand').map(g => g.nr)
+    return `Kein Konzept: die Planung des Abschnitts ist wie heute · von Hand in ${nrn.length === 1 ? 'Segment' : 'Segmenten'} ${nrn.join(', ')}`
+  }
+  const vonHand = segmente.some(g => g.status === 'konzeptHand')
+  const konzept = vonHand ? `${KONZEPT_HAND}${a.vorschlag?.trim() ? ` (ausgehend von «${a.vorschlag.trim()}»)` : ''}`
+    : `Konzept: ${a.vorschlag?.trim() || 'Planung des Abschnitts'}`
+  const fehl = segmente.filter(g => g.planVonHand && g.planRest && Number.isFinite(g.planRest.fahrbahn.rest) && g.planRest.fahrbahn.rest <= -0.005 + 1e-9).map(g => g.nr)
+  const abw = segmente.filter(g => g.status === 'abweichung').map(g => g.nr)
+  const hand = segmente.filter(g => g.status === 'hand').map(g => g.nr)
+  const offen = segmente.filter(g => g.status === 'offen').map(g => g.nr)
+  const teile = [
+    ...(abw.length ? [`Abweichungen in ${abw.length === 1 ? 'Segment' : 'Segmenten'} ${abw.join(', ')}`] : []),
+    ...(hand.length ? [`von Hand in ${hand.length === 1 ? 'Segment' : 'Segmenten'} ${hand.join(', ')}`] : []),
+    ...(offen.length ? [`offen in ${offen.length === 1 ? 'Segment' : 'Segmenten'} ${offen.join(', ')}`] : []),
+  ]
+  const gilt = vonHand ? (segmente.length === 1 ? 'gilt wörtlich im Segment' : `gilt wörtlich in allen ${segmente.length} Segmenten`)
+    : segmente.length === 1 ? 'gilt im Segment' : `gilt in allen ${segmente.length} Segmenten`
+  const fehlText = fehl.length ? [`Fehlmass in ${fehl.length === 1 ? 'Segment' : 'Segmenten'} ${fehl.join(', ')}`] : []
+  return [konzept, ...(teile.length ? teile : [gilt]), ...fehlText].join(' · ')
+}
+const notePfeil = (g: SegmentBericht) => `Note heute ${g.noteHeute != null ? numDE(g.noteHeute, 1) : '–'} → ${g.notePlan != null ? numDE(g.notePlan, 1) : '–'}`
+
 // Inhalt der Seite (ohne Leiste und Portal), auch ohne Browser darstellbar (Test der Seitenzahl).
 // Die Skizzen mit fester Druckbreite DRUCK_PX: A4 hoch mit 12 mm Rand, rund 186 mm.
-export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, routenLabel, rA, rB, achsen, av, park, quellen, avKanton, bez, setBez, onBild, basis }: {
+// Seit 12.11.2026 (Etappe E7, Umsetzungsplan Abschnitt 7): segmente = Planung je Segment (segmentplanung.segmentBerichtDaten)
+// mit «Querschnitte je Segment» (je Segment ein Paar Heute/Planung auf eigener Seite) und einer Zeile je Segment unter der
+// Bewertung; plan = Plan von heute (PlanDaten) für die Übersichtsleiste mit Segmentnummern. Die Pläne selbst kommen nicht in
+// den A4-Bericht, sondern als Rollenblätter in eigenen Druckaufträgen (Entscheid des Nutzers 12.11.2026, Plan 10).
+export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, routenLabel, rA, rB, achsen, av, park, quellen, avKanton, bez, setBez, onBild, basis, segmente, plan: uebersicht, planHinweis }: {
   section: Section & { aufteilung: Aufteilung }
   nr: number                              // Abschnitt-Nummer (1-basiert)
   heute: AbschnittErgebnis
@@ -205,6 +283,9 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
   bez: string; setBez?: (s: string) => void   // Bezeichnung (nur Bericht)
   onBild: (s: 'laedt' | 'ok' | 'fehler') => void
   basis: string                           // Pfad zu logo.svg und den Streetmix-Bildern
+  segmente?: SegmentBericht[]             // Planung je Segment (leer oder fehlend: Abschnitt ohne Segmente, Bericht wie bisher)
+  plan?: PlanDaten                        // Plan von heute für die Übersichtsleiste (fehlt, solange der Bestand nicht geladen ist)
+  planHinweis?: string                    // Hinweis zu den Rollenblättern (Bericht: Knöpfe in der Leiste)
 }) {
   const a = section.aufteilung
   const [flugjahr, setFlugjahr] = useState('')
@@ -221,8 +302,18 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
   const plan = bewerteAufteilung(section, a, city, breiten)
   const aq = mitSeitenraum(a, section), b = bilanz(aq), bt = bilanzText(aq, b)
   const kern = pruefeKernfahrbahn(sTempo, a.teile, city)
-  const ausgang = startAufteilung(section, city, breiten)
-  const massstab = Math.max(breiteCm(ausgang.teile), breiteCm(a.teile))
+  const segs = segmente ?? []
+  // «Heute» des Abschnitts: seit 14.11.2026 (Plan Ablauf Bestand/Planung K3, Entscheid 9) der Musterquerschnitt, das längste Segment
+  // (bei gleicher Länge das erste); ohne Segmente die Ausgangslage aus den Eingaben
+  const muster = segs.length ? segs.reduce((m, g) => (g.len > m.len + 1e-9 ? g : m)) : null
+  const ausgang = muster ? { ...startAufteilung(section, city, breiten), teile: muster.heute, fahrbahn: muster.fahrbahn } : startAufteilung(section, city, breiten)
+  // EIN Massstab über den Abschnitt und alle Segmente (sonst springt er von Seite zu Seite; Plan 7)
+  const massstab = Math.max(breiteCm(ausgang.teile), breiteCm(a.teile), ...segs.flatMap(g => [breiteCm(g.heute), g.planung ? breiteCm(g.planung) : 0]))
+  const kZeile = konzeptZeile(a, segs)
+  // Zustand der Planung (seit 14.11.2026, Plan Ablauf Bestand/Planung K4): eine eigene Planung heisst «Konzept von Hand» und steht
+  // wörtlich in jedem Segment (bei einem Segment ist das Segmentpaar identisch mit dem Querschnitt des Abschnitts)
+  const vonHand = herkunftVon(a, ausgang) === 'hand'
+  const route = section.routentyp ? routenLabel?.[section.routentyp] ?? section.routentyp : ''
   const einbahn = section.richtung === 'eine'
   const seiteName = (s: 'A' | 'B') => (s === 'A' ? `Seite A${rA ? ` (Richtung ${rA})` : ''}` : `Seite B${rB ? ` (Richtung ${rB})` : ''}`)
   const datum = new Date().toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -265,6 +356,7 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
               <h2>Ergebnis</h2>
               {heute.note != null && plan.note != null ? <p><b>{bez.trim() ? `${bez.trim().split(' · ')[0]}: ` : ''}heute Note {numDE(heute.note, 1)}, mit der Planung Note {numDE(plan.note, 1)}</b></p>
                 : <p>Heute: {noteText(heute.note)}; mit der Planung: {noteText(plan.note)}</p>}
+              {kZeile && <p className="konzept-zeile">{kZeile}</p>}
             </section>
             {achsen.length > 0 && <BerichtKarte achsen={achsen} av={av} park={park} nr={nr} flugjahr={flugjahr} onBereit={onBild} />}
 
@@ -285,12 +377,18 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
                   {' · '}Tempo-Regime {section.tempoRegime ?? 'unbekannt'}{section.tempoRegime ? ` (${quelleText(section.quelle.tempoRegime, 'data.bs.ch 100250')}${section.regimeText ? `: ${section.regimeText}` : ''})` : section.regimeText ? ` (amtlich: ${section.regimeText})` : ''}
                   {Number.isFinite(section.dtv) && (section.quelle.dtv === 'amtlich' || section.quelle.dtv === 'abgeleitet') ? ` · ${BASEL_DTV_ANNAHME}` : ''}
                   {section.zrw && (section.zrw.landsicherung !== undefined || section.zrw.neubau !== undefined) ? ` · Zweirichtungsradweg: Landsicherung ${section.zrw.landsicherung === undefined ? 'unbekannt' : section.zrw.landsicherung ? 'ja' : 'nein'}, Neubau mit langem Erneuerungszyklus ${section.zrw.neubau === undefined ? 'unbekannt' : section.zrw.neubau ? 'ja' : 'nein'}` : ''}</td></tr>}
-                {a.vorschlag && <tr><td>Ausgangspunkt</td><td>Massnahmenvorschlag: {formAnzeige(a.vorschlag)}</td></tr>}
-                <tr><td>Fahrbahnbreite</td><td>heute {Number.isFinite(section.fahrbahnbreite) ? `${numDE(section.fahrbahnbreite, 2)} m` : '–'}
-                  {section.quelle.fahrbahnbreite === 'av' ? ' (amtliche Vermessung)' : ''} · verfügbar in der Planung ohne Randsteinanpassung
+                {a.vorschlag && <tr><td>Ausgangspunkt</td><td>Massnahmenvorschlag: {formAnzeige(a.vorschlag)}{vonHand ? ', danach von Hand geändert' : ''}</td></tr>}
+                {vonHand && !a.vorschlag && <tr><td>Ausgangspunkt</td><td>Eigene Planung (Konzept von Hand), ausgehend vom Querschnitt von heute</td></tr>}
+                {/* heute: ohne Fahrbahnbreite des Abschnitts die verfügbare Fahrbahn des (Muster-)Segments (seit 14.11.2026, Browserprüfung X8:
+                    die Greyerzstrasse zeigte «heute –», obwohl das Segment 8,00 m verfügbar hat) */}
+                <tr><td>Fahrbahnbreite</td><td>heute {Number.isFinite(section.fahrbahnbreite) ? `${numDE(section.fahrbahnbreite, 2)} m`
+                    : muster && Number.isFinite(muster.fahrbahn) ? `${numDE(muster.fahrbahn, 2)} m (verfügbar ${segs.length > 1 ? `im Mustersegment ${muster.nr}; je Segment unten` : `in Segment ${muster.nr}`})` : '–'}
+                  {Number.isFinite(section.fahrbahnbreite) && section.quelle.fahrbahnbreite === 'av' ? ' (amtliche Vermessung)' : ''} · verfügbar in der Planung ohne Randsteinanpassung
                   {' '}{Number.isFinite(a.fahrbahn) ? `${numDE(a.fahrbahn, 2)} m` : '–'}</td></tr>
                 {section.mittelinsel && <tr><td>Mittelinsel (AV)</td><td>{numDE(section.mittelinsel.breite, 2)} m breit,
-                  {' '}{section.mittelinsel.laenge} m lang; Fahrbahn an der Insel {numDE(section.mittelinsel.fahrbahn, 1)} m von Bord zu Bord</td></tr>}
+                  {' '}{section.mittelinsel.laenge} m lang; Fahrbahn an der Insel {numDE(section.mittelinsel.fahrbahn, 1)} m von Bord zu Bord
+                  {/* seit 14.11.2026 (Plan Ablauf Bestand/Planung K1): eine Schutzinsel ist eine Engstelle je Segment */}
+                  {istSchutzinsel(section.mittelinsel) && `; Schutzinsel (bis ${SCHUTZINSEL_MAX_M} m): nicht im Normalquerschnitt, Fahrspur neben der Insel je Segment als Hinweis`}</td></tr>}
                 {section.trottoir && <tr><td>Trottoirs (AV)</td><td>Seite A {Number.isFinite(section.trottoir.a) ? `${numDE(auf5cm(section.trottoir.a), 2)} m` : 'keines'}
                   {' · '}Seite B {Number.isFinite(section.trottoir.b) ? `${numDE(auf5cm(section.trottoir.b), 2)} m` : 'keines'}</td></tr>}
                 {Number.isFinite(b.verfuegbar) && b.ganz && <tr><td>Gesamtbreite</td><td>{numDE(b.verfuegbar, 2)} m (Fahrbahn und Breite
@@ -308,16 +406,31 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
               </tbody></table>
             </section>
 
+            {segs.length > 0 && (
+              <section className="bericht-block">
+                <h2>Segmente</h2>
+                {uebersicht ? <>
+                  <Uebersicht d={uebersicht} hoehe={40} nummern />
+                  <p className="klein">Der ganze Abschnitt ({Math.round(uebersicht.ab.laenge)} m) wie die Karte von oben: Segment 1 rechts, Fahrtrichtung der Seite A von rechts nach links, Seite A oben. Zahlen: Segmente;
+                    senkrechte Striche: Segmentgrenzen; schwarze Balken: Fussgängerstreifen; Kreise: Knoten; rot: Lichtsignale; türkis: Haltestellen.</p>
+                </> : <p className="klein">{segs.length} Segmente: {segs.map(g => `${g.nr} (${Math.round(g.len)} m)`).join(', ')}.</p>}
+                <p className="klein">{planHinweis ?? 'Übersichtspläne heute, Planung und Änderungen: als Rollenblätter in eigenen Druckaufträgen («Plan heute», «Plan Planung», «Plan Änderungen»).'}</p>
+              </section>
+            )}
+
             <section className="bericht-block bericht-neue-seite">
-              <h2>Querschnitt</h2>
+              <h2>Querschnitt{muster ? ` des Abschnitts (${vonHand ? KONZEPT_HAND : 'Konzept'})${segs.length > 1 ? `, Muster: Segment ${muster.nr}` : ''}` : ''}</h2>
               <p className="klein">In Fahrtrichtung der Seite A gesehen: links der Rand der Seite B, rechts der Rand der Seite A.
-                «Heute» ist die Ausgangslage aus den Eingaben des Abschnitts{section.trottoir ? ' und den Trottoirs aus der AV' : ''}.</p>
+                {muster
+                  ? ` «Heute» ist ${segs.length > 1 ? `der Musterquerschnitt: Segment ${muster.nr} (${Math.round(muster.len)} m, das längste); je Segment gilt sein eigener` : `der Querschnitt von heute von Segment ${muster.nr}`}${muster.heuteVonHand ? ' (von Hand)' : ''}.`
+                    + ' Der Vorschlag rechnet mit den Werten des Abschnitts und prüft jedes Segment; danach je Segment ein Paar Heute/Planung.'
+                  : ` «Heute» ist die Ausgangslage aus den Eingaben des Abschnitts${section.trottoir ? ' und den Trottoirs aus der AV' : ''}.`}</p>
               <div className="bericht-skizze">
                 {/* Titel, Tempo, DTV und Routentyp stehen in der Zeichnung (seit 24.10.2026) */}
-                <SkizzeSvg titel="Heute" teile={ausgang.teile} einbahn={einbahn} massstabCm={massstab} px={DRUCK_PX} basis={basis} richtungen={{ a: rA, b: rB }}
+                <SkizzeSvg titel={muster && segs.length > 1 ? `Heute · Muster: Segment ${muster.nr}` : 'Heute'} teile={ausgang.teile} einbahn={einbahn} massstabCm={massstab} px={DRUCK_PX} basis={basis} richtungen={{ a: rA, b: rB }}
                            kennwerte={kennwerteText({ tempo: section.speed, dtv: section.dtv, dtvAngenommen: dtvAssumed(section, city),
                              route: section.routentyp ? routenLabel?.[section.routentyp] ?? section.routentyp : '' })} />
-                <SkizzeSvg titel="Planung" teile={a.teile} einbahn={einbahn} massstabCm={massstab} px={DRUCK_PX} basis={basis} richtungen={{ a: rA, b: rB }}
+                <SkizzeSvg titel={vonHand ? `Planung · ${KONZEPT_HAND}` : 'Planung'} teile={a.teile} einbahn={einbahn} massstabCm={massstab} px={DRUCK_PX} basis={basis} richtungen={{ a: rA, b: rB }}
                            kennwerte={kennwerteText({ tempo: a.tempo ?? section.speed, dtv: section.dtv, dtvAngenommen: dtvAssumed(section, city),
                              route: section.routentyp ? routenLabel?.[section.routentyp] ?? section.routentyp : '' })} />
               </div>
@@ -326,31 +439,58 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
 
             <section className="bericht-block">
               <h2>Elemente der Planung</h2>
-              <table className="bericht-tabelle">
-                <thead><tr><th>Nr.</th><th>Element</th><th>Breite</th><th>Ergebnis</th></tr></thead>
-                <tbody>
-                  {a.teile.map((t, i) => {
-                    const zusatz = [t.bild || bildVon(t) ? BILD_LABEL[bildVon(t)!] : '', t.markierung && t.markierung !== 'keine' && t.markierung in MARKIERUNG_LABEL
-                      ? MARKIERUNG_LABEL[t.markierung] : ''].filter(Boolean).join(', ')
-                    return (
-                      <tr key={i}>
-                        <td>{i + 1}</td>
-                        <td>{teilName(t)}{zusatz && <div className="klein">{zusatz}</div>}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{Number.isFinite(t.breite) ? `${numDE(t.breite, 2)} m` : '–'}
-                          {t.angenommen && <div className="klein">angenommen*</div>}</td>
-                        <td className="klein">{pruefungText(t, pruefeTeil(t, rt, breiten, { ...umfeld, halt: haltUmfeld(a.teile, i, section, a), seite: linksDerMitte(a.teile)[i] ? 'B' : 'A' }))}</td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+              <ElementeTabelle a={a} sec={section} umfeld={umfeld} rt={rt} breiten={breiten} />
               {a.teile.some(t => t.angenommen) && <p className="klein">* Breite heute unbekannt (keine Angabe in OSM, nicht gemessen): Richtwert als Breite angenommen.</p>}
               <p><b>Bilanz:</b> {bt.kopf} · {bt.fehlmass ? <b>{bt.ergebnis}</b> : bt.ergebnis}
                 {bt.zusatz.length > 0 && <span className="klein"> · {bt.zusatz.join(' · ')}</span>}</p>
               {kern.length > 0 && <><p><b>Kernfahrbahn:</b></p><ul className="klein">{kern.map(k => <li key={k.text}>{k.streng ? <b>{k.text}</b> : k.text}</li>)}</ul></>}
             </section>
 
-            <section className="bericht-block druck-block">
+            {/* Querschnitte je Segment (seit 12.11.2026, Etappe E7): je Segment eine eigene Seite mit Heute/Planung im gemeinsamen Massstab */}
+            {segs.map((g, idx) => {
+              const ag = g.aufteilung
+              const sg = ag?.tempo != null ? { ...g.sec, speed: ag.tempo } : g.sec
+              const rtg = g.sec.routentyp || 'Velohauptroute'
+              const bg = ag ? bilanzText(mitSeitenraum(ag, g.sec), bilanz(mitSeitenraum(ag, g.sec))) : null
+              const einbahnG = g.sec.richtung === 'eine'
+              return (
+                <section key={g.candId} className="bericht-block bericht-segment bericht-neue-seite">
+                  {idx === 0 && <>
+                    <h2>Querschnitte je Segment</h2>
+                    <p className="klein">Je Segment heute und mit der Planung, alle im selben Massstab wie der Querschnitt des Abschnitts. «Heute» ist der
+                      Querschnitt des Segments (von Hand aufgenommen, sonst aus seinen Werten und seiner AV); «Planung» ist {vonHand
+                        ? 'das Konzept von Hand, in jedem Segment mit genau denselben Elementen und Breiten; der Unterschied zur Fahrbahn des Segments steht als Rest bzw. Fehlmass'
+                        : 'das Konzept des Abschnitts im Segment oder, wo es keinen Platz hat, die beste Abweichung'}.</p>
+                  </>}
+                  {/* seit 13.11.2026 (Plan AV-Geometrie A3): «verfügbar … (Median)», damit sie sich von der örtlichen Breite «Fb» der Pläne unterscheidet */}
+                  <h3>Segment {g.nr} · way {g.wayId} · {Math.round(g.len)} m · Fahrbahn {g.heuteVonHand ? `verfügbar ${numDE(g.fahrbahn, 2)} m (von Hand)`
+                    : Number.isFinite(g.fahrbahn) ? `verfügbar ${numDE(g.fahrbahn, 1)} m (Median${g.fahrbahnGeschaetzt ? ', aus OSM geschätzt' : ''})` : '–'}{g.fahrbahnAusAbschnitt ? ' (aus dem Abschnitt)' : ''}</h3>
+                  {/* Querschnitt von heute von Hand (seit 14.11.2026, Entscheide 11 und 15): verfügbare Fahrbahn, Summe der Elemente, Rest bzw. Fehlmass */}
+                  {g.heuteVonHand && <p className="klein segment-heute-rest">Fahrbahn heute: {heuteRestZeile(heuteRest({ teile: g.heute, fahrbahn: g.fahrbahn }))}</p>}
+                  <p className="klein segment-untertitel">{g.name}{g.s0 != null && g.s1 != null ? ` · Station ${Math.round(g.s0)}–${Math.round(g.s1)} m` : ''} · {segmentStatusText(g)}{g.status === 'konzept' ? ` (${g.text.replace(/^Konzept: /, '')})` : ''} · {notePfeil(g)}</p>
+                  {/* Hinweis je Segment (seit 13.11.2026 abends), z. B. die Engstelle «schmalste Stelle 6,30 m (bei 15 m): Velostreifen 2,50 m
+                      dort ohne Platz (fehlen 0,30 m)»; bei «offen» steht er schon im Status */}
+                  {g.hinweis && g.status !== 'offen' && <p className="klein segment-hinweis"><b>Hinweis:</b> {g.hinweis}</p>}
+                  {/* Planung von Hand (seit 14.11.2026, K4): Rest bzw. Fehlmass gegenüber der Fahrbahn und dem Seitenraum des Segments, getrennt */}
+                  {g.planVonHand && g.planRest && <p className="klein segment-plan-rest">{g.status === 'konzeptHand' ? `${KONZEPT_HAND}, wörtlich` : 'Planung von Hand'}: Fahrbahn {heuteRestZeile(g.planRest.fahrbahn)}
+                    {Number.isFinite(g.planRest.seitenraum.verfuegbar) ? ` · Seitenraum ${heuteRestZeile(g.planRest.seitenraum)}` : ''}</p>}
+                  <div className="bericht-skizze">
+                    <SkizzeSvg titel={`Heute · ${g.nr}`} teile={g.heute} einbahn={einbahnG} massstabCm={massstab} px={DRUCK_PX} basis={basis} richtungen={{ a: rA, b: rB }}
+                               kennwerte={kennwerteText({ tempo: g.sec.speed, dtv: g.sec.dtv, dtvAngenommen: dtvAssumed(g.sec, city), route })} />
+                    {g.planung
+                      ? <SkizzeSvg titel={`Planung · ${g.nr}`} teile={g.planung} einbahn={einbahnG} massstabCm={massstab} px={DRUCK_PX} basis={basis} richtungen={{ a: rA, b: rB }}
+                                   kennwerte={kennwerteText({ tempo: ag?.tempo ?? g.sec.speed, dtv: g.sec.dtv, dtvAngenommen: dtvAssumed(g.sec, city), route })} />
+                      : <p className="klein">Keine Planung für dieses Segment ({g.hinweis ?? g.text}).</p>}
+                  </div>
+                  {ag && <>
+                    <ElementeTabelle a={ag} sec={g.sec} umfeld={umfeldVon(sg, ag.teile, a.fussnetz, city)} rt={rtg} breiten={breiten} />
+                    {bg && <p className="klein"><b>Bilanz:</b> {bg.kopf} · {bg.fehlmass ? <b>{bg.ergebnis}</b> : bg.ergebnis}{bg.zusatz.length > 0 && <> · {bg.zusatz.join(' · ')}</>}</p>}
+                  </>}
+                </section>
+              )
+            })}
+
+            <section className={`bericht-block druck-block${segs.length ? ' bericht-neue-seite' : ''}`}>
               <h2>Bewertung heute und mit der Planung</h2>
               <table className="bericht-tabelle">
                 <thead><tr><th>Seite</th><th>Heute</th><th>Mit der Planung</th></tr></thead>
@@ -370,14 +510,35 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
               <p className="klein">Dieselbe Bewertung wie im Rechner. Führungsform, Breite, Parkierung und Sicherheitsstreifen je Seite sowie das Tram
                 kommen aus den Elementen, vom Rand nach innen gelesen; DTV, Tempo, Routentyp und Haltestelle bleiben wie eingegeben. Die Note des
                 Abschnitts ist die schlechtere Seite.{Number.isFinite(b.rest) && b.rest < -0.005 ? ' Die Elemente haben im verfügbaren Querschnitt keinen Platz; die Note setzt voraus, dass sie passen.' : ''}</p>
+              {segs.length > 0 && <>
+                <h3>Je Segment (nur Information)</h3>
+                <table className="bericht-tabelle bericht-segmentnoten">
+                  <thead><tr><th>Segment</th><th>Planung</th><th>Note heute</th><th>Note mit Planung</th></tr></thead>
+                  <tbody>
+                    {segs.map(g => (
+                      <tr key={g.candId}>
+                        <td>{g.nr}<div className="klein">way {g.wayId} · {Math.round(g.len)} m</div></td>
+                        <td className="klein">{segmentStatusText(g)}{g.status === 'konzept' ? ` (${g.text.replace(/^Konzept: /, '')})` : ''}</td>
+                        <td>{g.noteHeute != null ? numDE(g.noteHeute, 1) : '–'}</td>
+                        <td>{g.notePlan != null ? numDE(g.notePlan, 1) : '–'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="klein">Die Note des Abschnitts bleibt die des Konzepts (oben); die Noten je Segment zeigen nur, wie das Konzept bzw. die
+                  Abweichung im einzelnen Segment abschneidet (Werte des Segments: Führungsform, Spuren, Parkierung und Fahrbahn aus der AV des Segments).</p>
+              </>}
             </section>
+
 
             <E5Abschnitt s={section} druck />
             <section className="bericht-block">
               <h2>Annahmen und Hinweise</h2>
               <ul className="klein">
                 <li>Die Masse sind nicht ganz genau. Fahrbahn- und Trottoirbreiten aus der amtlichen Vermessung sind Mediane aus Querschnitten
-                  alle 5 m, gerundet auf 0,1 m bzw. 5 cm; sie folgen dem Datenstand der AV und mitteln Einengungen und Verbreiterungen weg. Am
+                  senkrecht zum AV-Bord (Fahrbahn alle 1 m ohne Einmündungen und Buchten, Trottoir alle 5 m; ohne erkennbaren Bord quer zur
+                  OSM-Achse alle 5 m, aus OSM geschätzt), gerundet auf 0,1 m bzw. 5 cm; sie folgen dem Datenstand der AV und mitteln Einengungen
+                  und Verbreiterungen weg; die schmalste Stelle (Engstelle) steht auf Zentimeter. Am
                   Luftbild gemessene Breiten hängen zudem von der Klickgenauigkeit ab (10 cm pro Bildpunkt), angenommene Breiten beruhen auf Richtwerten.</li>
                 <li>Nicht geprüft: Mittelinseln, Abbiegespuren, Längsgefälle, Sichtweiten. Von der Haltestelle prüft die Planung nur die Breite von Wartehäuschen und Warteraum; ihre Bewertung bleibt wie im Rechner eingegeben.</li>
                 <li>Die Bilanz zählt den ganzen Querschnitt: verfügbar sind die Fahrbahn und die Breite ausserhalb der Fahrbahn von heute
@@ -420,7 +581,46 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
   )
 }
 
-export default function Bericht({ section, nr, heute, city, breiten, stadtName, routenLabel, rA, rB, achsen, av, park, quellen, avKanton, schliessen }: {
+// Drei Druckaufträge (seit 12.11.2026, Etappe E7; Plan 7 und 10): «Bericht» auf A4 hoch (Planblätter ausgeblendet), «Plan heute» und
+// «Plan Planung» je als ein Rollenblatt (Höhe 300 bzw. 600 mm, Länge nach dem Abschnitt, Massstab 1:200/1:500) mit der @page-Grösse
+// des Blatts, der Bericht dann ausgeblendet. Chrome druckt alle Seiten in der Grösse der ersten (druck.ts), darum getrennte Aufträge.
+// Ohne plan/planPlanung (Bestand nicht geladen) keine Planknöpfe, nur der Hinweis.
+// Seit 13.11.2026 (Plan «Drei Pläne», P5) ein drittes Rollenblatt «Änderungsplan» (planAenderung) mit eigenem Auftrag.
+type Auftrag = 'bericht' | 'planHeute' | 'planPlanung' | 'planAenderung'
+type PlanAuftrag = Exclude<Auftrag, 'bericht'>
+
+// Die Rollenblätter des Planungsberichts: Auftrag, Klasse, Plantitel, id des Plans, Knopftext, Art im Dateinamen
+export const PLANBLAETTER: { auftrag: PlanAuftrag; cls: string; titel: string; id: string; knopf: string; datei: string }[] = [
+  { auftrag: 'planHeute', cls: 'planblatt-heute', titel: 'Übersichtsplan heute', id: 'bericht-plan-heute', knopf: 'Plan heute', datei: 'Plan-heute' },
+  { auftrag: 'planPlanung', cls: 'planblatt-planung', titel: PLAN_NAME.planung, id: 'bericht-plan-planung', knopf: 'Plan Planung', datei: 'Plan-Planung' },
+  { auftrag: 'planAenderung', cls: 'planblatt-aenderung', titel: PLAN_NAME.aenderung, id: 'bericht-plan-aenderung', knopf: 'Plan Änderungen', datei: 'Plan-Aenderungen' },
+]
+
+// Die Rollenblätter hintereinander (seit 13.11.2026, P5, aus Bericht herausgelöst und ohne Portal testbar): je Blatt EIN Plan mit
+// Titelblock; im Druck nur im eigenen Auftrag sichtbar (Druckregel in Bericht). Seit 13.11.2026 (Prüfung Änderungsplan) kann
+// jedes Blatt seinen eigenen Massstab tragen (massstab, k, breitePx je Blatt; sonst die gemeinsamen Werte)
+export function Planblaetter({ blaetter, nr, titel, massstab, datum, quellen, k, breitePx, luftbild }: {
+  blaetter: { auftrag: PlanAuftrag; d: PlanDaten; abb?: LageAbbildung; massstab?: Massstab; k?: number; breitePx?: number }[]
+  nr: number; titel: string; massstab: Massstab; datum: string; quellen: string[]; k: number; breitePx: number
+  luftbild: LuftbildAbgewickelt | null
+}) {
+  return <>{blaetter.map(({ auftrag, d, abb, ...je }) => {
+    const b = PLANBLAETTER.find(x => x.auftrag === auftrag)!
+    const m = je.massstab ?? massstab, kb = je.k ?? k, bp = je.breitePx ?? breitePx
+    return (
+      <article key={b.cls} className={`bericht-seite bestand-seite bestand-planblatt ${b.cls}`} style={{ width: planblattBreitePx(bp), maxWidth: 'none' }}>
+        {/* seit 13.11.2026 (D4): Titelblock mit Zeichenerklärung links am Blattanfang; Kopfzeile und Legendentext entfallen */}
+        <div className="planblatt-inhalt" style={{ padding: `${RAND_MM}mm`, gap: `${TITELBLOCK_ABSTAND_MM}mm` }}>
+          <PlanTitelblock plantitel={b.titel} titel={`Abschnitt ${nr} · ${titel}`} d={d} massstab={m} datum={datum} quellen={quellen} lage={planAusrichtungText(d.peilungA, abb)} />
+          <PlanSvg d={d} k={kb} abb={abb} luftbild={luftbild} id={b.id} baender={false} />
+        </div>
+      </article>
+    )
+  })}</>
+}
+
+export default function Bericht({ section, nr, heute, city, breiten, stadtName, routenLabel, rA, rB, achsen, av, park, quellen, avKanton, schliessen,
+  segmente, plan, planPlanung, planAenderung, planLaedt, massstab: massstabStart = 500, massstabPlan: massstabPlanStart = 200, luftbildQuelle = 'swissimage' }: {
   section: Section & { aufteilung: Aufteilung }
   nr: number                              // Abschnitt-Nummer (1-basiert)
   heute: AbschnittErgebnis
@@ -434,17 +634,60 @@ export default function Bericht({ section, nr, heute, city, breiten, stadtName, 
   quellen: string[]                       // Quellenangaben der Daten (Stadt, AV, Parkfelder)
   avKanton?: string                       // Kanton der AV (av.ts), für die Zeile unter den Quellen
   schliessen: () => void
+  segmente?: SegmentBericht[]             // Planung je Segment (segmentBerichtDaten), seit 12.11.2026
+  plan?: PlanDaten                        // Plan von heute (planDatenVon), sofern der Bestand geladen ist
+  planPlanung?: PlanDaten                 // Plan der Planung je Segment (planDatenVon mit 'planung')
+  planAenderung?: PlanDaten               // Änderungsplan (planDatenVon mit 'aenderung'), seit 13.11.2026 (Plan «Drei Pläne», P5)
+  planLaedt?: boolean                     // Bestand wird gerade geladen (Hinweis statt Planknöpfe)
+  massstab?: Massstab                     // Massstab des Blatts «heute» beim Öffnen (wie im Bestandesplan)
+  massstabPlan?: Massstab                 // Massstab der Blätter Planung und Änderungen beim Öffnen (seit 13.11.2026, Standard 1:200)
+  luftbildQuelle?: LuftbildQuelle         // Orthofoto als Hintergrund der Rollenblätter
 }) {
   const [bild, setBild] = useState<'laedt' | 'ok' | 'fehler'>(achsen.length ? 'laedt' : 'fehler')
   const wartet = bild === 'laedt'
   const [bez, setBez] = useState(section.label ?? '')
-  // Titel = Vorschlag für den Dateinamen beim Speichern als PDF
+  const [druck, setDruck] = useDruckauftrag<Auftrag>()
+  // Rollenblätter: Massstab, Luftbild, Rolle wie im Bestandbericht; je Blatt EIN Plan (Heute bzw. Planung)
+  const [massstab, setMassstab] = useState<Massstab>(massstabStart)
+  const [massstabPlan, setMassstabPlan] = useState<Massstab>(massstabPlanStart)
+  const [mitBild, setMitBild] = useState(false)
+  const [luftbild, setLuftbild] = useState<LuftbildAbgewickelt | null>(null)
+  const [bildStatus, setBildStatus] = useState<'' | 'laedt' | 'fehler'>('')
+  // Darstellung der Rollenblätter (seit 13.11.2026): lagetreu (Standard) oder abgewickelt; Höhe und Breite aus der Lageabbildung
+  const [darstellung, setDarstellung] = useState<PlanModus>('lagetreu')
+  const ab = plan?.ab
+  const abb = useMemo(() => (ab ? lageAbbildung(ab, darstellung, Q_MAX) : undefined), [ab, darstellung])
+  const abbPlanung = useMemo(() => (planPlanung ? lageAbbildung(planPlanung.ab, darstellung, Q_MAX) : undefined), [planPlanung, darstellung])
+  const abbAenderung = useMemo(() => (planAenderung ? lageAbbildung(planAenderung.ab, darstellung, Q_MAX) : undefined), [planAenderung, darstellung])
+  const [rolle, setRolle] = useState<Rolle>(() => {
+    const abb0 = plan ? lageAbbildung(plan.ab, 'lagetreu', Q_MAX) : undefined
+    return planPasstAufRolle(pxJeM(massstabStart), 300, abb0) && planPasstAufRolle(pxJeM(massstabPlanStart), 300, abb0) ? 300 : 600
+  })
+  const k = pxJeM(massstab), kPlan = pxJeM(massstabPlan)
+  const mitPlaenen = !!(plan && planPlanung)
+  const planBreitePx = abb ? planRahmen(abb, k).breite : 0
+  const breitePlanung = abbPlanung ? planRahmen(abbPlanung, kPlan).breite : 0, breiteAenderung = abbAenderung ? planRahmen(abbAenderung, kPlan).breite : 0
+  const blattHoeheMm = rolle   // mit Titelblock (seit 13.11.2026, D4)
+  const planPasst = planPasstAufRolle(k, rolle, abb) && planPasstAufRolle(kPlan, rolle, abbPlanung ?? abb)
+  const [bildFehler, setBildFehler] = useState('')
+  useEffect(() => {
+    if (!mitBild || !ab || !abb) return
+    let aktiv = true
+    setBildStatus('laedt')
+    // ein Luftbild für alle Blätter, gerechnet im feineren der beiden Massstäbe (die Blätter skalieren es auf ihren)
+    luftbildFuer(ab, abb, Math.max(k, kPlan), luftbildQuelle).then(b => { if (aktiv) { setLuftbild(b); setBildStatus('') } })
+      .catch((e: unknown) => { if (aktiv) { setBildStatus('fehler'); setBildFehler(e instanceof Error ? e.message : String(e)) } })
+    return () => { aktiv = false }
+  }, [mitBild, ab, abb, k, kPlan, luftbildQuelle])
+  const planWartet = mitBild && bildStatus === 'laedt'
+  // Titel = Vorschlag für den Dateinamen beim Speichern als PDF (je Auftrag)
   useEffect(() => {
     const alt = document.title
     const d = new Date(), zz = (x: number) => String(x).padStart(2, '0')
-    document.title = `VeloroutenCheck_Aufteilung_Abschnitt-${nr}_${d.getFullYear()}-${zz(d.getMonth() + 1)}-${zz(d.getDate())}`
+    const art = PLANBLAETTER.find(b => b.auftrag === druck)?.datei ?? 'Aufteilung'
+    document.title = `VeloroutenCheck_${art}_Abschnitt-${nr}_${d.getFullYear()}-${zz(d.getMonth() + 1)}-${zz(d.getDate())}`
     return () => { document.title = alt }
-  }, [nr])
+  }, [nr, druck])
   useEffect(() => {
     document.body.classList.add('bericht-offen')
     return () => document.body.classList.remove('bericht-offen')
@@ -454,18 +697,65 @@ export default function Bericht({ section, nr, heute, city, breiten, stadtName, 
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [schliessen])
+  const datum = new Date().toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const titel = section.label ?? `Abschnitt ${nr}`
+  // Quellen kurz für den Titelblock der Rollenblätter (seit 13.11.2026, D4; ersetzt die Kopfzeile blattTitel)
+  const blattQuellen = planQuellenKurz(quellen, mitBild && luftbild ? (luftbild.quelle === 'bern2026' ? 'Orthofoto Stadt Bern 2026' : 'SWISSIMAGE (swisstopo)') : undefined, avKanton)
+  // Rollenblätter je Plan mit eigenem Massstab (seit 13.11.2026, Prüfung Änderungsplan): heute wie der Bestandesplan,
+  // Planung und Änderungen im Massstab der Übersichtspläne
+  const blaetter = !mitPlaenen ? [] : [
+    { auftrag: 'planHeute' as const, d: plan!, abb, massstab, k, breitePx: planBreitePx },
+    { auftrag: 'planPlanung' as const, d: planPlanung!, abb: abbPlanung, massstab: massstabPlan, k: kPlan, breitePx: breitePlanung },
+    ...(planAenderung ? [{ auftrag: 'planAenderung' as const, d: planAenderung, abb: abbAenderung, massstab: massstabPlan, k: kPlan, breitePx: breiteAenderung }] : []),
+  ]
+  const blattMm = (auftrag: Auftrag) => planblattBreiteMm(blaetter.find(b => b.auftrag === auftrag)?.breitePx ?? planBreitePx)
+  const blattBreiteMm = Math.max(0, ...blaetter.map(b => planblattBreiteMm(b.breitePx)))
+  const planHinweis = !segmente?.length ? undefined
+    : mitPlaenen ? `Übersichtspläne heute, Planung${planAenderung ? ' und Änderungen' : ''}: als Rollenblätter in eigenen Druckaufträgen (Knöpfe «Plan heute», «Plan Planung»${planAenderung ? ' und «Plan Änderungen»' : ''}, je ein Blatt bis ${blattBreiteMm} × ${blattHoeheMm} mm; heute 1:${massstab}, Planung und Änderungen 1:${massstabPlan}).`
+    : 'Übersichtspläne heute, Planung und Änderungen: als Rollenblätter, sobald der Bestand des Abschnitts (AV, OpenStreetMap) geladen ist (Knöpfe «Plan heute», «Plan Planung» und «Plan Änderungen»).'
+  const ohneUmbruch = '.bestand-planblatt { break-before: auto !important; page-break-before: auto !important; }'
+  // Druckregel: ohne laufenden Auftrag wie «Bericht» (auch beim Drucken mit Cmd+P bleiben die Planblätter draussen)
+  // Planauftrag: der Bericht und die anderen Planblätter ausgeblendet (seit 13.11.2026 drei Blätter)
+  const regel = druck && druck !== 'bericht'
+    ? druckRegel(`${blattMm(druck)}mm ${blattHoeheMm}mm`, ['.bericht-seite:not(.bestand-planblatt)', ...PLANBLAETTER.filter(b => b.auftrag !== druck).map(b => `.${b.cls}`)], ohneUmbruch)
+    : druckRegel('A4 portrait', ['.bestand-planblatt'])
+  const planKnopf = (auftrag: Auftrag, text: string) => (
+    <button key={auftrag} className="bericht-knopf" onClick={() => setDruck(auftrag)} disabled={planWartet}
+            title={planWartet ? 'Luftbild wird noch abgewickelt' : `Nur diesen Plan drucken oder als PDF speichern, ein Blatt ${blattMm(auftrag)} × ${blattHoeheMm} mm`}>
+      {planWartet ? 'Luftbild lädt …' : `${text} (Rolle ${blattMm(auftrag)} × ${blattHoeheMm} mm)`}</button>
+  )
 
   return createPortal(
-    <div className="bericht" role="dialog" aria-label="Bericht Aufteilung planen">
+    <div className="bericht bestand-bericht" role="dialog" aria-label="Bericht Aufteilung planen">
       <div className="bericht-leiste nicht-drucken">
-        <button className="bericht-knopf" onClick={() => window.print()} disabled={wartet} title={wartet ? 'Luftbild wird noch geladen' : ''}>
-          {wartet ? 'Luftbild lädt …' : 'Drucken / als PDF speichern'}</button>
+        <button className="bericht-knopf" onClick={() => setDruck('bericht')} disabled={wartet} title={wartet ? 'Luftbild wird noch geladen' : 'Den Bericht drucken oder als PDF speichern, A4 hoch'}>
+          {wartet ? 'Luftbild lädt …' : 'Bericht drucken (A4 hoch)'}</button>
+        {blaetter.map(b => planKnopf(b.auftrag, PLANBLAETTER.find(x => x.auftrag === b.auftrag)!.knopf))}
         <button className="bericht-knopf zweit" onClick={schliessen}>Zurück zur Planung</button>
-        <span className="klein">Im Druckdialog «Als PDF sichern» bzw. «Microsoft Print to PDF» wählen; A4 hoch, Hintergrundgrafiken einschalten.</span>
+        {mitPlaenen && <>
+          <span>Massstab heute</span>
+          {([200, 500] as Massstab[]).map(m => <button key={m} className={`bericht-knopf${massstab === m ? '' : ' zweit'}`} onClick={() => setMassstab(m)}>1:{m}</button>)}
+          <span>Planung, Änderungen</span>
+          {([200, 500] as Massstab[]).map(m => <button key={`p${m}`} className={`bericht-knopf${massstabPlan === m ? '' : ' zweit'}`} onClick={() => setMassstabPlan(m)}>1:{m}</button>)}
+          <span>Darstellung</span>
+          {(['lagetreu', 'abgewickelt'] as PlanModus[]).map(m => <button key={m} className={`bericht-knopf${darstellung === m ? '' : ' zweit'}`} onClick={() => setDarstellung(m)}>{m}</button>)}
+          <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={mitBild} onChange={e => setMitBild(e.target.checked)} /> Luftbild</label>
+          <span>Rolle</span>
+          {([300, 600] as Rolle[]).map(r => <button key={r} className={`bericht-knopf${rolle === r ? '' : ' zweit'}`} onClick={() => setRolle(r)}>{r} mm</button>)}
+        </>}
+        <span className="klein">{planAenderung && mitPlaenen ? 'Vier' : 'Drei'} Druckaufträge: der Bericht auf A4 hoch{mitPlaenen ? `, die Pläne heute, Planung${planAenderung ? ' und Änderungen' : ''} je als ein Blatt bis ${blattBreiteMm} × ${blattHoeheMm} mm (Rolle)` : ''}.
+          Im Druckdialog «Als PDF sichern» wählen, Papierformat das vorgeschlagene lassen, Massstab 100 %, Hintergrundgrafiken einschalten.
+          {!mitPlaenen && segmente?.length ? (planLaedt ? ' Die Pläne folgen, sobald der Bestand geladen ist.' : ' Pläne: Bestand des Abschnitts nicht geladen (Reiter «Bestand»).') : ''}
+          {mitPlaenen ? rollenHinweis(planPasst, rolle, darstellung) : ''}
+          {bildStatus === 'fehler' ? ` Luftbild nicht ladbar: ${bildFehler}` : mitBild && luftbild?.fehlend ? ` Luftbild: ${luftbild.fehlend} Kachel(n) fehlen (leer gelassen).` : ''}</span>
       </div>
+      <style>{regel}</style>
       <BerichtSeite section={section} nr={nr} heute={heute} city={city} breiten={breiten} stadtName={stadtName} routenLabel={routenLabel}
         rA={rA} rB={rB} achsen={achsen} av={av} park={park} quellen={quellen} avKanton={avKanton} bez={bez} setBez={setBez} onBild={setBild}
-        basis={import.meta.env.BASE_URL} />
+        basis={import.meta.env.BASE_URL} segmente={segmente} plan={plan} planHinweis={planHinweis} />
+      {/* Rollenblätter (nur mit geladenem Bestand): je ein Plan, im Druck nur im eigenen Auftrag sichtbar */}
+      {mitPlaenen && <Planblaetter blaetter={blaetter} nr={nr} titel={titel} massstab={massstab} datum={datum} quellen={blattQuellen} k={k} breitePx={planBreitePx}
+                                   luftbild={mitBild ? luftbild : null} />}
     </div>,
     document.body,
   )

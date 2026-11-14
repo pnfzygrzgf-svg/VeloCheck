@@ -294,3 +294,25 @@ describe('Umweltspur (Schwarzenburgstrasse, way 1568298241; 21.10.2026)', () => 
     expect(formJeSeite(a.teile, 'B')?.ist).toBe('Umweltspur')
   })
 })
+
+// Seit 12.11.2026: nach dem Laden einer Fall-Datei mit Teilen kollidieren neue Teil-Kennungen nicht mit den geladenen
+import { teilIdsReservieren } from './osm'
+describe('teilIdsReservieren — Teil-Kennungen nach dem Laden', () => {
+  const way = (): Cand => ({ ...cand(44278347, [pt(0, 0), pt(441, 0)]), len: 441 })
+  it('ein neuer Schnitt bekommt eine Kennung unter der kleinsten geladenen', () => {
+    teilIdsReservieren([7, -40, -41, 12])
+    const [a, b] = teileInListe([way()], 44278347, pt(200, 0).lat, pt(200, 0).lon)!.neu
+    expect(Math.max(a.id, b.id)).toBeLessThan(-41)
+  })
+  it('nur positive Kennungen oder keine: die Folge springt nie zurück', () => {
+    const vorher = teileInListe([way()], 44278347, pt(200, 0).lat, pt(200, 0).lon)!.neu[1].id
+    teilIdsReservieren([5, 6]); teilIdsReservieren([])
+    const [a] = teileInListe([way()], 44278347, pt(200, 0).lat, pt(200, 0).lon)!.neu
+    expect(a.id).toBeLessThan(vorher)
+  })
+  it('hand (auch der Querschnitt von heute) geht an beide Teile', () => {
+    const q = { aWay: 'rechts' as const, teile: [{ art: 'Fahrspur' as const, breite: 3 }], fahrbahn: 6, seitenraum: NaN }
+    const [a, b] = teileInListe([{ ...way(), hand: { querschnitt: q } }], 44278347, pt(200, 0).lat, pt(200, 0).lon)!.neu
+    expect([a.hand?.querschnitt, b.hand?.querschnitt]).toEqual([q, q])
+  })
+})

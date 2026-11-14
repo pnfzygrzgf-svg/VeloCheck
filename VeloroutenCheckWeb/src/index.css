@@ -221,6 +221,8 @@ details.hilfe p { margin: 8px 0 2px; }
 
 /* Breite am Luftbild messen (App.tsx): Fadenkreuz auf der ganzen Karte, auch über den Linien. */
 .leaflet-container.vrc-messmodus, .vrc-messmodus .leaflet-interactive { cursor: crosshair; }
+/* Fussgängerstreifen bearbeiten (seit 14.11.2026, Plan AV-Geometrie A5): ziehbare Enden der Teilstreifen auf der Karte */
+.vrc-fgs-ende { background: #fff; border: 2px solid #111827; border-radius: 50%; box-shadow: 0 0 0 2px #eab308; cursor: move; }
 
 /* ── Bericht «Aufteilung planen» (Druckansicht, Bericht.tsx) — Muster aus fgsCheck ──
    Auf dem Bildschirm über der App, gedruckt allein (A4 hoch). */
@@ -452,3 +454,105 @@ button.info-knopf, .info-blase button.info-zu { min-height: 0; }
 /* Knopf im Fenster eines Ebenenobjekts */
 .leaflet-popup-content .q-fenster-knopf { display: block; margin-top: 8px; padding: 4px 8px; font: inherit; font-size: 12px; color: #0f172a; background: #f1f5f9; border: 1px solid #94a3b8; border-radius: 4px; cursor: pointer; }
 .leaflet-popup-content .q-fenster-knopf:hover { background: #e2e8f0; }
+
+/* ── Bericht «Bestandesaufnahme» (BestandBericht.tsx, seit 12.11.2026): A4 quer, Plan im Massstab ── */
+.bestand-seite { max-width: 297mm; }
+.bestand-tabelle { font-size: 7.5pt; }
+.bestand-tabelle td, .bestand-tabelle th { padding: 2px 3px; }
+/* Planblatt (Rollenformat): auf dem Bildschirm so breit wie der Plan, der Bericht scrollt seitlich. Die Seitengrösse setzt
+   BestandBericht.tsx je Druckauftrag als globale @page-Regel (benannte @page-Grössen druckt Chrome nicht, 12.11.2026) */
+.bestand-planblatt { padding: 0; margin: 16px auto; break-before: page; page-break-before: always; }
+.bestand-bericht { overflow-x: auto; }
+@media print {
+  .bestand-seite { padding: 0 10mm; }
+  .bestand-planblatt { padding: 0; margin: 0; }
+  .bestand-planblatt svg { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Titelblock und Zeichenerklärung (seit 13.11.2026, Darstellungsplan D4; Bestandsplan.tsx): auf dem Rollenblatt links am
+   Blattanfang wie im Berner Plandossier (Titel-Spalte, daneben die Legende in zwei Spalten), auf dem Bildschirm die Legende
+   einklappbar über dem Plan */
+.planblatt-inhalt { display: flex; align-items: flex-start; }
+.plan-titelblock { flex: none; box-sizing: border-box; display: grid; grid-template-columns: 58mm 1fr; gap: 0 4mm; border: 0.35mm solid #111827;
+  padding: 3mm; font-family: system-ui, sans-serif; font-size: 7.5pt; line-height: 1.3; color: #111827; break-inside: avoid; }
+.plan-titel-spalte { border-right: 0.2mm solid #9ca3af; padding-right: 3mm; }
+.plan-titel-marke { font-size: 7pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #374151; margin-bottom: 1.5mm; }
+.plan-titel-plan { font-size: 13pt; font-weight: 700; line-height: 1.15; }
+.plan-titel-strasse { font-size: 9pt; font-weight: 600; margin: 1mm 0 2mm; }
+.plan-titelblock dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.8mm 2mm; }
+.plan-titelblock dt { font-weight: 600; color: #4b5563; }
+.plan-titelblock dd { margin: 0; }
+.plan-legende-spalte .plan-legende { columns: 2; column-gap: 4mm; }
+.plan-legende { font-size: 7.5pt; line-height: 1.25; color: #111827; }
+.plan-legende-gruppe { break-inside: avoid; margin-bottom: 1.5mm; }
+.plan-legende-titel { font-weight: 700; margin-bottom: 0.5mm; }
+.plan-legende-zeile { display: flex; align-items: center; gap: 5px; margin: 1px 0; }
+.plan-legende-zeile svg { flex: none; }
+/* Änderungsplan: Tabelle Bestehend / Neu / Entfernen × Linie, Parkfeld, Mass (seit 13.11.2026, Prüfung Änderungsplan) */
+.plan-legende-tabelle { border-collapse: collapse; margin: 0.5mm 0 1mm; }
+.plan-legende-tabelle th, .plan-legende-tabelle td { padding: 0 4px 0 0; text-align: left; font-weight: 400; vertical-align: middle; }
+.plan-legende-tabelle thead th { font-weight: 600; color: #4b5563; }
+.plan-legende-tabelle svg { display: block; }
+.plan-zeichen { font-size: 12px; margin: 0 0 6px; }
+.plan-zeichen > summary { cursor: pointer; font-weight: 600; color: var(--text-muted-strong); }
+.plan-zeichen .plan-legende { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; padding: 6px 0 2px; font-size: 12px; }
+@media print { .plan-titelblock { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+/* Schritt 1 je Segment (seit 12.11.2026, Etappe E5; Planung.tsx): Segmentleiste und Skizzen je Segment im gleichen Massstab */
+.vrc-seg-leiste { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.vrc-seg-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 9px; border-radius: 8px;
+  border: 1px solid var(--border); background: #fff; color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }
+.vrc-seg-chip.an { background: var(--accent); border-color: var(--accent); color: #fff; }
+.vrc-seg-status { font-size: 11px; font-weight: 500; color: var(--text-muted-strong); }
+.vrc-seg-status.offen { color: #92400e; }
+.vrc-seg-chip.an .vrc-seg-status { color: #fff; }
+.vrc-seg-skizzen { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 6px; }
+.vrc-seg-skizze { border: 1px solid var(--border-subtle); border-radius: 8px; padding: 2px 6px 4px; background: #fff; cursor: pointer; min-width: 0; }
+.vrc-seg-skizze.an { border: 2px solid var(--accent); }
+@media screen and (max-width: 699px) { .vrc-seg-skizzen { grid-template-columns: minmax(0, 1fr); } }
+/* Planung je Segment (seit 12.11.2026, Etappe E6; SegmentPlanKasten.tsx): eine Zeile je Segment, aufklappbar; Status-Chip
+   Konzept grün, Abweichung gelb, von Hand blau, offen grau, Konzept erzwungen rot */
+.vrc-sp-zeile { border-top: 1px solid var(--border-subtle); padding: 4px 0; }
+.vrc-sp-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; padding: 4px 2px;
+  font-size: 13px; color: var(--text); text-align: left; cursor: pointer; border-radius: 6px; }
+.vrc-sp-kopf:hover { background: #f8fafc; }
+/* seit 13.11.2026 (Plan «Zwei Ansichten», Z4): Kopf als <div>; Aufklapp-Knopf (Nummer, Pfeil, Meta) und Auswahlfeld der Variante */
+.vrc-sp-auf { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border: none; background: none; padding: 0;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.vrc-sp-auf:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vrc-sp-wahl { font: inherit; font-size: 12px; max-width: 320px; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+  padding: 2px 4px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text); cursor: pointer; }
+/* Segmentnummern in der Zusammenfassung unter dem Konzept als Knöpfe (Z4) */
+.vrc-sp-sprung { border: none; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline dotted; cursor: pointer; }
+.vrc-sp-sprung:hover, .vrc-sp-sprung:focus-visible { color: var(--accent); }
+.vrc-sp-nr { font-weight: 700; min-width: 42px; }
+.vrc-sp-meta { font-size: 12px; color: var(--text-muted-strong); }
+.vrc-sp-chip { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; border: 1px solid; white-space: nowrap; }
+.vrc-sp-chip.konzept { background: #dcfce7; border-color: #86efac; color: #166534; }
+.vrc-sp-chip.abweichung { background: #fef9c3; border-color: #fde047; color: #854d0e; }
+.vrc-sp-chip.hand { background: #dbeafe; border-color: #93c5fd; color: #1e3a8a; }
+/* Konzept von Hand (seit 14.11.2026, Plan Ablauf Bestand/Planung K4): blau wie «von Hand», mit kräftigerem Rand */
+.vrc-sp-chip.konzeptHand { background: #dbeafe; border-color: #1d4ed8; color: #1e3a8a; }
+.vrc-sp-chip.offen { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
+.vrc-sp-chip.erzwungen { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.vrc-sp-text { flex: 1 1 240px; min-width: 0; font-size: 12px; }
+.vrc-sp-note { font-size: 12px; white-space: nowrap; margin-left: auto; }
+.vrc-sp-einzel { padding: 4px 0 8px 20px; }
+.vrc-sp-varianten { border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; }
+.vrc-sp-variante { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 8px; border-top: 1px dashed var(--border-subtle); }
+.vrc-sp-variante:first-child { border-top: none; }
+.vrc-sp-variante.an { background: #f0fdfa; }
+@media screen and (max-width: 699px) { .vrc-sp-einzel { padding-left: 0; } .vrc-sp-note { margin-left: 0; }
+  .vrc-sp-wahl { flex: 1 1 100%; max-width: 100%; } }
+
+/* Planungsbericht je Segment (seit 12.11.2026, Etappe E7; Bericht.tsx): Konzeptzeile unter dem Ergebnis, je Segment eine Seite
+   (.bericht-segment mit .bericht-neue-seite), Übersichtsleiste mit Segmentnummern; Rollenblätter wie im Bestandbericht */
+.bericht-seite .konzept-zeile { margin-top: 2px; }
+.bericht-segment h3 { margin-top: 0; }
+.bericht-segment .segment-untertitel { margin: 0 0 4px; }
+.bericht-segment .bericht-tabelle { margin-top: 4px; }
+.uebersicht-nummern { break-inside: avoid; page-break-inside: avoid; margin: 4px 0; }
+
+/* Umschalter «Elemente bearbeiten» in der Planung (seit 12.11.2026, Etappe E8: Konzept, Segmente von Hand, heute): die Knöpfe
+   brechen bei vielen Segmenten um; eine Trennlinie hält sie auseinander (die Knöpfe selbst haben border: none inline) */
+.vrc-liste-ziel > button + button { border-left: 1px solid var(--border) !important; }

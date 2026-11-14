@@ -17,7 +17,7 @@ import type { KartenObjekt } from './kartenbaustein/modell'
 import type { Stadt } from './fuehrungsform'
 
 export type EbeneId = `e6.${string}` | 'velozaehlungen' | 'bav' | 'tramTlm' | 'strasseTlm' | 'bauzonen' | 'npvm' | 'zonen' | 'lsa' | 'routennetz' | 'tempo' | 'dtv' | 'velostrasse' | 'strassentyp' | 'hierarchie' | 'haltestellen' | 'oev' | 'luftbild' | 'obs'
-  | 'parkfelder' | 'fussnetz' | 'av' | 'blockmodelle' | 'wartehallen' | 'markierung' | 'steigung' | 'gelaende'
+  | 'parkfelder' | 'fussnetz' | 'av' | 'blockmodelle' | 'wartehallen' | 'markierung' | 'steigung' | 'gelaende' | 'bestand'
 /** Ebenen mit eigener Abfrage (App.tsx): nach dem Übernehmen automatisch, je Abschnitt um seine Segmente (Wartehallen gemeinsam) */
 export interface NachladeStand { moeglich: boolean; laufend: Partial<Record<EbeneId, number>> }   // moeglich: es gibt übernommene Abschnitte
 export const NACHLADEN: readonly EbeneId[] = ['parkfelder', 'fussnetz', 'wartehallen', 'steigung', 'av', 'blockmodelle']
@@ -144,6 +144,9 @@ export const EBENEN: readonly EbeneDef[] = [
   { id: 'wartehallen', titel: 'Wartehallen und Perrons', kurz: 'Halle',
     legende: [['halle', '#1e3a8a', 'Wartehalle', 'W'], ['perron', '#64748b', 'Perron ohne Wartehalle', 'P']],
     quelle: { alle: 'OpenStreetMap (amenity=shelter, public_transport=platform mit shelter)' }, hinweis: 'für die übernommenen Abschnitte' },
+  { id: 'bestand', titel: 'Bestand: Knoten, Fussgängerstreifen, Lichtsignale, Haltestellen', kurz: 'Bestand', standardAn: true,
+    legende: [['knoten', '#111827', 'Knoten (3 und mehr Strassenarme)', 'K'], ['fgs', '#1d4ed8', 'Fussgängerstreifen', 'F'], ['querung', '#6b7280', 'Querung ohne Markierung bzw. Art in OSM offen', 'Q'], ['lsa', '#b91c1c', 'Lichtsignal', 'L'], ['halt', '#0f766e', 'Haltestelle', 'H'], ['insel', '#15803d', 'Mittelinsel (AV), «1.2 I1» = Segment und Nummer', 'I']],
+    quelle: { alle: 'OpenStreetMap (ODbL); Inseln aus der amtlichen Vermessung; dieselben Objekte wie im Bestandesplan' }, hinweis: 'für die übernommenen Abschnitte' },
   { id: 'markierung', titel: 'Erkannte Markierungen', kurz: 'Markierung',
     legende: [['linie', '#facc15', 'erkannte Linie im Luftbild'], ['bord', '#f97316', 'Bordkante (AV)']],
     quelle: { bern: 'Orthofoto Stadt Bern 2026 und SWISSIMAGE, Bordkanten aus der AV', alle: 'SWISSIMAGE, Bordkanten aus der AV' },
@@ -256,7 +259,7 @@ export function steigungObjekte(abschnitte: { id: number; nr: number; linien: LL
         : `Abschnitt ${a.nr}: Längsneigung ${b} %${richtung ? `, bergauf Richtung Seite ${richtung.slice(-1)}` : ''} (${st.modell ?? 'swissALTI3D'}, Mittel über ${Math.round(st.laenge)} m)${st.hinweis ? ` · ${st.hinweis}` : ''}` }
   })
 }
-const PFEIL_KURZ: Record<string, string> = { keine: '·', geradeaus: '↑', links: '←', rechts: '→', 'links-geradeaus': '←↑', 'geradeaus-rechts': '↑→', 'links-rechts': '←→', alle: '←↑→' }
+export const PFEIL_KURZ: Record<string, string> = { keine: '·', geradeaus: '↑', links: '←', rechts: '→', 'links-geradeaus': '←↑', 'geradeaus-rechts': '↑→', 'links-rechts': '←→', alle: '←↑→' }
 /** Fahrspuren aus OSM für den Tooltip der Segmentlinie (V11): je Richtung die Spuren mit Pfeilen, dazu Busspuren */
 export function spurenText(sp: { vor: string[]; rueck: string[]; busVor?: number; busRueck?: number } | undefined): string | null {
   if (!sp || (!sp.vor.length && !sp.rueck.length)) return null

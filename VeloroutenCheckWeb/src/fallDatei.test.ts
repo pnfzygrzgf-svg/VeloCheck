@@ -48,3 +48,74 @@ describe('Bericht: Herleitung der Note', () => {
     expect(notenHerleitung(b({ haltestellenbereich: true }))).toBe('')
   })
 })
+
+describe('Fall-Datei: Werte von Hand je Segment', () => {
+  it('gültige Handwerte werden gelesen, ungültige abgewiesen', async () => {
+    const { fallLesen, fallText } = await import('./fallDatei')
+    const { defaultSection } = await import('./strecke')
+    const c = { id: 1, wayId: 1, ist: 'Mischverkehr', len: 50, name: 'X', selected: true, geom: [{ lat: 46.9, lon: 7.4 }, { lat: 46.901, lon: 7.4 }] }
+    const text = (hand: unknown) => fallText({ standard: 'bern', gebiet: 'bern', strasse: 'X', sections: [defaultSection()], cands: [{ ...c, hand } as never], quellen: [] })
+    expect(fallLesen(text({ speed: 30, ist: { rechts: 'Radstreifen' } })).cands[0].hand).toEqual({ speed: 30, ist: { rechts: 'Radstreifen' } })
+    expect(() => fallLesen(text({ speed: 500 }))).toThrow()
+    expect(() => fallLesen(text({ farbe: 'rot' }))).toThrow()
+    // Länge der Haltestelle je Way-Seite (seit 13.11.2026 abends): 2–60 m
+    expect(fallLesen(text({ haltestelleLaenge: { rechts: 18.5 } })).cands[0].hand).toEqual({ haltestelleLaenge: { rechts: 18.5 } })
+    expect(() => fallLesen(text({ haltestelleLaenge: { rechts: 1 } }))).toThrow()
+    expect(() => fallLesen(text({ haltestelleLaenge: { links: 80 } }))).toThrow()
+    expect(() => fallLesen(text({ haltestelleLaenge: { mitte: 20 } }))).toThrow()
+  })
+})
+
+// Abschnittsplanung E2 (seit 12.11.2026): Querschnitt von heute je Segment und Planung je Segment in der Fall-Datei
+describe('Fall-Datei: Querschnitt je Segment und Planung je Segment', () => {
+  const teile = [{ art: 'Trottoir', breite: 2 }, { art: 'Fahrspur', breite: 3.2, richtung: 'A' }, { art: 'Velostreifen', breite: NaN }]
+  const querschnitt = { aWay: 'links', teile, fahrbahn: 6.4, seitenraum: NaN }
+  const zweiCands = (sec: Record<string, unknown>, hand?: unknown) => {
+    const c2 = { ...cand, id: -3, wayId: 5, ...(hand ? { hand } : {}) }
+    const t = JSON.parse(fallText({ standard: 'bern', gebiet: 'bern', strasse: 'x', sections: [{ ...defaultSection(), candIds: [1, -3], ...sec }] as never, cands: [cand, c2] as never, quellen: [] }))
+    return JSON.stringify(t)
+  }
+  it('Rundlauf: hand.querschnitt und segmentPlanung bleiben erhalten', () => {
+    const plan = { 1: { variante: 'Velostreifen 1,50 m beidseitig' }, [-3]: { aufteilung: { fahrbahn: 7, teile } } }
+    const f = fallLesen(zweiCands({ segmentPlanung: plan }, { querschnitt }))
+    expect(f.cands[1].hand?.querschnitt?.aWay).toBe('links')
+    expect(f.cands[1].hand?.querschnitt?.teile.map(t => t.art)).toEqual(['Trottoir', 'Fahrspur', 'Velostreifen'])
+    expect(f.cands[1].hand?.querschnitt?.seitenraum).toBeNaN()
+    expect(f.sections[0].segmentPlanung?.[1]).toEqual({ variante: 'Velostreifen 1,50 m beidseitig' })
+    expect(f.sections[0].segmentPlanung?.[-3].aufteilung?.teile[1]).toEqual({ art: 'Fahrspur', breite: 3.2, richtung: 'A' })
+    const g = fallLesen(fallText(f))
+    expect(g.cands[1].hand).toEqual(f.cands[1].hand)
+    expect(g.sections[0].segmentPlanung).toEqual(f.sections[0].segmentPlanung)
+  })
+  it('alte Dateien ohne die neuen Felder bleiben gültig', () => {
+    const f = fallLesen(zweiCands({}))
+    expect(f.sections[0].segmentPlanung).toBeUndefined()
+  })
+  it.each([
+    ['falsche Way-Seite', { ...querschnitt, aWay: 'A' }],
+    ['unbekannte Art', { ...querschnitt, teile: [{ art: 'Laterne', breite: 1 }] }],
+    ['101 Teile', { ...querschnitt, teile: Array.from({ length: 101 }, () => ({ art: 'Fahrspur', breite: 3 })) }],
+    ['negative Breite', { ...querschnitt, teile: [{ art: 'Fahrspur', breite: -1 }] }],
+    ['negative Fahrbahn', { ...querschnitt, fahrbahn: -2 }],
+    ['Fahrbahn als Text', { ...querschnitt, fahrbahn: '6' }],
+  ])('hand.querschnitt mit %s wird abgewiesen', (_n, q) => {
+    expect(() => fallLesen(zweiCands({}, { querschnitt: q }))).toThrow(/Werte von Hand/)
+  })
+  it.each([
+    ['Variante zu lang', { 1: { variante: 'x'.repeat(301) } }],
+    ['Variante als Zahl', { 1: { variante: 5 } }],
+    ['unbekannte Art', { 1: { aufteilung: { fahrbahn: 7, teile: [{ art: 'Laterne', breite: 1 }] } } }],
+    ['101 Teile', { 1: { aufteilung: { fahrbahn: 7, teile: Array.from({ length: 101 }, () => ({ art: 'Fahrspur', breite: 3 })) } } }],
+    ['unbekanntes Feld', { 1: { farbe: 'rot' } }],
+    ['Schlüssel ohne Zahl', { abc: { variante: 'x' } }],
+    ['Liste statt Objekt', [{ variante: 'x' }]],
+  ])('segmentPlanung mit %s wird abgewiesen', (_n, plan) => {
+    expect(() => fallLesen(zweiCands({ segmentPlanung: plan }))).toThrow(/segmentPlanung/)
+  })
+  it('Einträge zu Segmenten ausserhalb des Abschnitts oder der Datei werden verworfen', () => {
+    const f = fallLesen(zweiCands({ segmentPlanung: { 1: { variante: 'a' }, 99: { variante: 'fremd' } } }))
+    expect(f.sections[0].segmentPlanung).toEqual({ 1: { variante: 'a' } })
+    const g = fallLesen(zweiCands({ candIds: [1], segmentPlanung: { [-3]: { variante: 'anderer Abschnitt' } } }))
+    expect(g.sections[0].segmentPlanung).toBeUndefined()
+  })
+})

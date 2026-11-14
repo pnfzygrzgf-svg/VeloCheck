@@ -1,4 +1,5 @@
 import { kartenKlick, segmentKlick } from './kartenKlick'
+import { peilung } from './geo'
 import { zeichneQuellenLinie } from './quellenLinie'
 import { useHoehenkurven } from './hoehenkurven/Karte'
 import { HoehenkurvenWahl } from './hoehenkurven/Wahl'
@@ -52,6 +53,7 @@ export interface Cand {
   // Teile, Lage des Teilanfangs ab Way-Anfang [m]. Ein Schnitt bleibt beim Zusammenfassen
   // immer eine Abschnittsgrenze (strecke.ts, mergeSegs).
   teil?: { nr: number; anzahl: number; startM: number }
+  hand?: import('./strecke').SegmentHand   // Werte von Hand je Segment (SegmentTabelle.tsx), seit 11.11.2026
   ist: string                             // abgeleitete Ist-Führungsform (für die Farbe)
   // OSM je Fahrbahnseite, bezogen auf die WAY-Richtung (rechts = Fahrtrichtung des Ways,
   // links = Gegenrichtung; Rechtsverkehr). Fehlt `seiten`, gilt `ist` für beide Seiten.
@@ -170,6 +172,14 @@ export interface MessAnzeige {
   // Querschnitt aufnehmen (seit 20.10.2026): die Querlinie durch alle Punkte und je Stück Nummer und Breite
   quer?: { punkte: LLo[]; marken: { p: LLo; text: string }[] }
 }
+// Fussgängerstreifen bearbeiten (seit 14.11.2026, Plan AV-Geometrie A5; App.fgsBearbeiten): die Teilstreifen gelb mit ziehbaren Enden,
+// die Fanglinien (AV-Bord) orange; onEnde meldet ein losgelassenes Ende (Teil, Ende 0 = Anfang, 1 = Ende), das Fangen rechnet die App
+export interface FgsBearbeitungAnzeige {
+  teile: [LLo, LLo][]
+  breite: number            // Breite entlang der Fahrbahn [m] (nur Anzeige)
+  linien: LLo[][]
+  onEnde: (teil: number, ende: 0 | 1, lat: number, lon: number) => void
+}
 const ORTHO = 'Orthofoto (swisstopo)'
 const NAH_ZOOM = 19
 const NETZ_FANG_PX = 4, NETZ_PAUSE_MS = HOVER_RUHE_MS                          // Erklärung der Netzlinien: Fangfenster, Pause vor der Abfrage                                                 // ab hier gewählte Linien dünn (Markierungen sichtbar)
@@ -196,7 +206,12 @@ const BESCHRIFT_ZOOM = 18   // Kartenebenen: Werte als Beschriftung ab dieser Zo
 export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, markers, highlightIds, ebenen: ebenenGelesen = {}, stadt = 'bern', onEbenenAn, nachladen = { moeglich: false, laufend: {} },
                           onAvAusschnitt, avRunde = 0, avZuGross = false, ebenenKlick = true,
                           attribution = 'Geodaten Stadt Bern', center = [46.948, 7.447], fitKey = 0,
-                          teilModus = false, orthofoto = false, bern2026 = false, routennetz = null, messung = null, av = null, obsStand, formen, onMeldung, onMarkerClick }: {
+                          teilModus = false, orthofoto = false, bern2026 = false, routennetz = null, messung = null, av = null, obsStand, formen, abschnitte, nummern, seiteA, ebeneEin, bestandVorgabe = true, onMeldung, onMarkerClick, fgsBearbeitung = null }: {
+  abschnitte?: Map<number, number>        // Cand-ID → Nummer des Abschnitts, in den das Segment übernommen ist (seit 11.11.2026)
+  nummern?: Map<number, string>           // Cand-ID → «Abschnitt.Segment», als kleine Marke am Segment (seit 12.11.2026)
+  seiteA?: Map<number, boolean>           // Cand-ID → Seite A läuft in Way-Richtung; Beschriftung «A»/«B» rechts und links des Segments (seit 12.11.2026)
+  ebeneEin?: { id: EbeneId; n: number; an?: boolean }   // Anforderung der App, eine Kartenebene einzuschalten (z. B. AV beim Messen am Trottoir); n zählt die Anforderungen; an: false schaltet aus (seit 13.11.2026)
+  bestandVorgabe?: boolean   // seit 13.11.2026: false in der Grundansicht «Bewerten», dann schaltet sich die Ebene «Bestand» nicht von selbst ein
   onMarkerClick?: (num: number) => void   // Abschnitts-Marker angeklickt (öffnet den Abschnitt im Panel, seit 22.10.2026)
   cands: Cand[]
   onLineClick: (id: number, lat: number, lon: number) => void   // Linie angeklickt (an-/abwählen oder teilen)
@@ -223,6 +238,7 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
   bern2026?: boolean                      // Stadt Bern gewählt → Knopf «Bern 2026» (Orthofoto der Stadt, seit 27.10.2026)
   routennetz?: RoutennetzWms | null       // Veloroutennetz der Stadt als zuschaltbare Ebene (seit 30.10.2026; Bern)
   messung?: MessAnzeige | null            // Breitenmessung: Kanten, Punkte, Messlinie
+  fgsBearbeitung?: FgsBearbeitungAnzeige | null   // Fussgängerstreifen bearbeiten: Teile mit ziehbaren Enden (seit 14.11.2026)
   av?: AvAnzeige | null                   // AV-Flächen eines Abschnitts (Aufteilung planen)
   // Führungsform je Cand-ID aus dem übernommenen Abschnitt (seit 17.10.2026): Farbe nach Seite A, eine
   // abweichende Seite B gestrichelt darüber. Fehlt der Eintrag, gilt die Form aus OSM (c.ist).
@@ -233,6 +249,7 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
   const messRef = useRef<L.LayerGroup | null>(null)                 // eigene Ebene der Breitenmessung
+  const fgsRef = useRef<L.LayerGroup | null>(null)                  // Fussgängerstreifen in Bearbeitung (Teile, Enden, Fanglinien)
   const avRef = useRef<L.LayerGroup | null>(null)                   // AV-Flächen (Planung)
   const basisRef = useRef<Record<string, L.TileLayer>>({})          // Hintergründe nach Name
   const aktiveBasis = useRef(ORTHO)                                 // gerade gezeigter Hintergrund
@@ -304,6 +321,22 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
     try { localStorage.setItem('vrc.ebenen', JSON.stringify([...n])) } catch { /* nur für diese Sitzung */ }
     return n
   })
+  // Anforderung der App (ebeneEin): Ebene einschalten, z. B. die AV beim Messen am Trottoir oder an der Insel
+  useEffect(() => { if (ebeneEin && ebeneEin.n > 0) ebeneSchalten(ebeneEin.id, ebeneEin.an ?? true) }, [ebeneEin])   // eslint-disable-line react-hooks/exhaustive-deps
+  // Ebene «Bestand» (seit 12.11.2026): beim ersten Eintreffen ihrer Objekte einschalten, auch wenn der Browser eine ältere
+  // Ebenenwahl ohne sie gemerkt hat (sonst bliebe sie unsichtbar); danach gilt die Wahl des Nutzers
+  const bestandEingeschaltet = useRef(false)
+  useEffect(() => {
+    if (bestandEingeschaltet.current || !(ebenenGelesen.bestand?.length)) return
+    if (!bestandVorgabe) return   // Grundansicht «Bewerten» (seit 13.11.2026): aus lassen; der Wechsel nach «Planen» schaltet sie ein
+    bestandEingeschaltet.current = true
+    let gemerkt: string[] | null = null
+    try { gemerkt = JSON.parse(localStorage.getItem('vrc.ebenenBekannt') ?? 'null') } catch { /* ohne Speicher */ }
+    if (gemerkt?.includes('bestand')) return
+    try { localStorage.setItem('vrc.ebenenBekannt', JSON.stringify([...(gemerkt ?? []), 'bestand'])) } catch { /* nur für diese Sitzung */ }
+    ebeneSchalten('bestand', true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ebenenGelesen.bestand])
   const ausschnitt = useBundEbenen(hkMap, AUSSCHNITT_EBENEN.filter(e => ebenenAn.has(e.id as EbeneId)))
   const ebenen = useMemo(() => mitAusschnitt(ebenenGelesen, ausschnitt.objekte as Record<string, KartenEbenenObjekt[]>), [ebenenGelesen, ausschnitt.objekte])
   const [ebenenOffen, setEbenenOffen] = useState(false)
@@ -454,6 +487,7 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
     messPane.style.zIndex = '450'
     messPane.style.pointerEvents = 'none'
     messRef.current = L.layerGroup().addTo(map)
+    fgsRef.current = L.layerGroup().addTo(map)
     // AV-Flächen unter den Segmentlinien (av 350 < Overlay 400), klick-durchlässig.
     // Routennetz (WMS) über dem Hintergrund, unter AV-Flächen und Linien (netz 340 < av 350 < Overlay 400), klick-durchlässig
     map.createPane('netz')
@@ -533,7 +567,7 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
     readyCb.current?.(map)
     return () => {
       map.remove()
-      mapRef.current = null; layerRef.current = null; messRef.current = null; avRef.current = null; ebenenRef.current = null
+      mapRef.current = null; layerRef.current = null; messRef.current = null; fgsRef.current = null; avRef.current = null; ebenenRef.current = null
       lineRef.current.clear(); lastFit.current = 0
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -633,8 +667,9 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
             : '')
       // Leaflet setzt den Tooltip per innerHTML → Fremdtext (OSM-Name) maskieren, s. netz.ts.
       hit.bindTooltip(
-        `${escapeHtml(c.name)} · ${Math.round(c.len)} m` +
+        `${escapeHtml(c.name)} · ${Math.round(c.len)} m · OSM way ${c.wayId}` +
         (c.teil ? ` · Teil ${c.teil.nr}/${c.teil.anzahl}` : '') +
+        (nummern?.has(c.id) ? ` · Segment ${nummern.get(c.id)}` : abschnitte?.has(c.id) ? ` · Abschnitt ${abschnitte.get(c.id)}` : '') +
         ` · ${escapeHtml(formAnzeige(istB ? `Seite A ${istA} / Seite B ${istB}` : istA))}${c.selected ? '' : ' (abgewählt)'}` +
         (bernParts && bernParts.length ? `<br>${escapeHtml(c.datenOrt?.stadt ? ({bern:'Geodaten Stadt Bern',zurich:'Geodaten Stadt Zürich',basel:'Geodaten Kanton Basel-Stadt',luzern:'Geodaten Stadt Luzern'}[c.datenOrt.stadt]) : c.datenOrt ? 'Örtliche Quellen · '+c.datenOrt.name : attribution)}: ${escapeHtml(bernParts.join(' · '))}` : '') +
         (c.speed != null && c.bern?.speed == null ? `<br>OpenStreetMap: Tempo ${c.speed}` : '') +
@@ -658,6 +693,40 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
       L.circleMarker([c.geom[0].lat, c.geom[0].lon], {
         radius: 5, color: '#1e293b', weight: 2, fillColor: '#ffffff', fillOpacity: 1, interactive: false,
       }).addTo(lg)
+    }
+    // Segmentgrenzen der übernommenen Abschnitte (seit 11.11.2026): kleiner weisser Punkt an jedem Segment-Ende, damit
+    // nach dem Zusammenfassen sichtbar bleibt, aus welchen OSM-Segmenten ein Abschnitt besteht. Vorher verschmolzen
+    // die Segmente zu einer durchgehenden Linie je Abschnitt. Klick-transparent; gleiche Punkte nur einmal.
+    const grenzen = new Set<string>()
+    for (const c of cands) {
+      if (!abschnitte?.has(c.id) || c.geom.length < 2) continue
+      for (const p of [c.geom[0], c.geom[c.geom.length - 1]]) {
+        const k = `${p.lat.toFixed(6)},${p.lon.toFixed(6)}`
+        if (grenzen.has(k)) continue
+        grenzen.add(k)
+        L.circleMarker([p.lat, p.lon], { radius: 3.5, color: '#1e293b', weight: 1.5, fillColor: '#ffffff', fillOpacity: 1, interactive: false }).addTo(lg)
+      }
+    }
+    // Segmentnummern «Abschnitt.Segment» (seit 12.11.2026): kleine Marke in der Mitte jedes übernommenen Segments, damit sich
+    // Tabelle und Bestandesplan mit der Karte abgleichen lassen; klick-transparent
+    for (const c of cands) {
+      const nr = nummern?.get(c.id)
+      if (!nr || c.geom.length < 2) continue
+      const k = Math.floor(c.geom.length / 2), p = c.geom.length % 2 ? c.geom[k] : { lat: (c.geom[k - 1].lat + c.geom[k].lat) / 2, lon: (c.geom[k - 1].lon + c.geom[k].lon) / 2 }
+      L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [30, 14], iconAnchor: [15, 19],
+        html: `<div style="width:30px;height:14px;border-radius:7px;background:#ffffff;color:#1e293b;border:1px solid #1e293b;font:600 10px/12px system-ui,sans-serif;text-align:center;white-space:nowrap">${escapeHtml(nr)}</div>` }) }).addTo(lg)
+      // Seite A und B (seit 12.11.2026): kleine Marken rechts (A) und links (B) der Fahrtrichtung der Seite A, quer zum Segment
+      // versetzt (Peilung des Segments an der Mitte; die Karte ist genordet, der Versatz ist in Bildpunkten)
+      const inWay = seiteA?.get(c.id)
+      if (inWay != null) {
+        const a = c.geom[Math.max(0, k - 1)], b = c.geom[Math.min(c.geom.length - 1, k)]
+        const th = ((inWay ? peilung(a, b) : peilung(b, a)) * Math.PI) / 180, d = 17
+        const dx = Math.cos(th) * d, dy = Math.sin(th) * d   // rechts der Fahrtrichtung auf dem Bild
+        for (const [seite, sx, sy] of [['A', dx, dy], ['B', -dx, -dy]] as const) {
+          L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7 - sx, 7 - sy],
+            html: `<div title="Seite ${seite}" style="width:14px;height:14px;border-radius:7px;background:${seite === 'A' ? '#1e293b' : '#ffffff'};color:${seite === 'A' ? '#ffffff' : '#1e293b'};border:1px solid #1e293b;font:700 9px/12px system-ui,sans-serif;text-align:center">${seite}</div>` }) }).addTo(lg)
+        }
+      }
     }
     // Nummern-Marker je Abschnitt (dunkler Kreis, weisse Zahl; klick-transparent). Ein kleines
     // Dreieck am Kreisrand zeigt die Fahrtrichtung der Seite A (Karte ist genordet → Peilung =
@@ -691,7 +760,7 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
       map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 })
       lastFit.current = fitKey
     }
-  }, [cands, onLineClick, markers, attribution, fitKey, obsStand, formen, onMarkerClick])
+  }, [cands, onLineClick, markers, attribution, fitKey, obsStand, formen, abschnitte, nummern, seiteA, onMarkerClick])
 
   // Kartenebenen: nicht interaktiv unter den Segmenten, ausser E6-Linien; den Tooltip zeigt der Treffertest;
   // ab BESCHRIFT_ZOOM der Wert als Beschriftung (Linie: Mitte des längsten Stücks)
@@ -890,6 +959,37 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
         }).addTo(mg)
     }
   }, [messung])
+
+  // Fussgängerstreifen bearbeiten (seit 14.11.2026, Plan AV-Geometrie A5): Fanglinien orange (nicht klickbar), je Teil ein gelbes Band
+  // in der Breite des Streifens (Linienstärke aus Metern beim aktuellen Zoom) mit schwarzer Mittellinie, an beiden Enden ein ziehbarer
+  // weisser Punkt; beim Ziehen folgt der Teil, beim Loslassen meldet onEnde die Lage (die App fängt und speichert, die Karte zeichnet neu)
+  const fgsEndeCb = useRef(fgsBearbeitung?.onEnde)
+  fgsEndeCb.current = fgsBearbeitung?.onEnde
+  useEffect(() => {
+    const map = mapRef.current, g = fgsRef.current
+    if (!map || !g) return
+    g.clearLayers()
+    if (!fgsBearbeitung) return
+    const ll = (p: LLo) => [p.lat, p.lon] as [number, number]
+    if (fgsBearbeitung.linien.length)
+      L.polyline(fgsBearbeitung.linien.map(l => l.map(ll)), { pane: 'messen', color: '#f97316', weight: 2.5, opacity: 0.95, interactive: false }).addTo(g)
+    // Breite in Bildschirmpunkten: Meter je Punkt in der Mitte der Karte
+    const pxJeM = () => { const c = map.getCenter(), pt = map.latLngToContainerPoint(c); return 100 / Math.max(1e-6, map.distance(c, map.containerPointToLatLng([pt.x + 100, pt.y]))) }
+    const breitePx = Math.max(6, Math.min(80, fgsBearbeitung.breite * pxJeM()))
+    fgsBearbeitung.teile.forEach((t, i) => {
+      const lage: [number, number][] = [ll(t[0]), ll(t[1])]
+      const band = L.polyline(lage, { pane: 'messen', color: '#eab308', weight: breitePx, opacity: 0.55, lineCap: 'butt', interactive: false }).addTo(g)
+      const mitte = L.polyline(lage, { pane: 'messen', color: '#111827', weight: 2, dashArray: '6 4', interactive: false }).addTo(g)
+      ;([0, 1] as const).forEach(e => {
+        const m = L.marker(lage[e], { draggable: true, keyboard: false, zIndexOffset: 1000,
+          icon: L.divIcon({ className: 'vrc-fgs-ende', iconSize: [14, 14] }) })
+          .bindTooltip(`Teil ${i + 1}, ${e === 0 ? 'Anfang' : 'Ende'}: ziehen (fängt an der AV-Bordkante)`)
+        m.on('drag', () => { const q = m.getLatLng(); lage[e] = [q.lat, q.lng]; band.setLatLngs(lage); mitte.setLatLngs(lage) })
+        m.on('dragend', () => { const q = m.getLatLng(); fgsEndeCb.current?.(i, e, q.lat, q.lng) })
+        m.addTo(g)
+      })
+    })
+  }, [fgsBearbeitung, zoom])   // zoom: Breite des Bands in Bildschirmpunkten nachführen
 
   // Highlight des gehoverten Abschnitts: betroffene Linien dicker + nach vorn, ohne Neuzeichnen.
   // Nur gewählte Segmente anfassen (abgewählte behalten ihren dünnen, gestrichelten Stil).

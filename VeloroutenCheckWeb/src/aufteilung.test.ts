@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  bilanz, bilanzText, seitenraumVon, bildVon, BILDER, lichtraum, linksDerMitte, markierungenFuer, mitTrottoirs, richtungenFuer, richtungVon, FUSSNETZ, pruefeTeil, pruefeKernfahrbahn, standardBreite, LICHTRAUM_QUELLE, formJeSeite, abschnittMitAufteilung, bewerteAufteilung, startAufteilung, auf5cm, type Teil,
+  bilanz, bilanzText, seitenraumVon, bildVon, BILDER, lichtraum, linksDerMitte, markierungenFuer, markierungStatusText, mitTrottoirs, richtungenFuer, richtungVon, FUSSNETZ, pruefeTeil, pruefeKernfahrbahn, standardBreite, LICHTRAUM_QUELLE, formJeSeite, abschnittMitAufteilung, bewerteAufteilung, startAufteilung, auf5cm, type Teil,
 } from './aufteilung'
 import { defaultSection, gegenVon, seiteA, tauscheSeiten, type Section } from './strecke'
 import { bewerteAbschnitt } from './bewertung'
@@ -283,4 +283,22 @@ describe('Bilanz über den ganzen Querschnitt', () => {
   })
   it('mitTrottoirs setzt den Seitenraum, wenn er noch fehlt', () =>
     expect(mitTrottoirs({ fahrbahn: 7, teile: [T('Fahrspur', 3.5)] }, { a: 2, b: 1.81 }).seitenraum).toBeCloseTo(3.8, 9))
+})
+
+describe('Statusmeldung der Luftbild-Erkennung (markierungStatusText, seit 11.11.2026)', () => {
+  const fb: Teil[] = [{ art: 'Parkierung', breite: 1.9 }, { art: 'Fahrspur', breite: 4.2 }, { art: 'Parkierung', breite: 1.9 }]
+  it('keine Linien an allen Querschnitten (Bern, zwei Luftbilder)', () => {
+    const t = markierungStatusText([1, 1, 1, 1, 1, 1], true, fb)
+    expect(t).toMatch(/^An 6 Querschnitten \(3 Stellen, je 2 Luftbilder\) wurden keine Linien erkannt: die Fahrbahn ist jeweils ein Stück\./)
+    expect(t).toContain('3 Fahrbahnelemente (Längsparkierung (Autos), Fahrspur, Längsparkierung (Autos))')
+    expect(t).toContain('Annahmen: Längsparkierung (Autos) 1,90 m, Fahrspur 4,20 m, Längsparkierung (Autos) 1,90 m.')
+  })
+  it('unterschiedlich viele Linien, keine passt', () => {
+    const t = markierungStatusText([3, 3, 7, 6, 3, 5], true, [...fb, { art: 'Fahrspur', breite: 3 }, { art: 'Velostreifen', breite: 1.5 }, { art: 'Velostreifen', breite: 1.5 }])
+    expect(t).toMatch(/^An 6 Querschnitten \(3 Stellen, je 2 Luftbilder\) wurden 2 bis 6 Linien erkannt \(3, 3, 7, 6, 3, 5 Stücke\), aber an keinem passt die Zahl zu den Elementen\./)
+    expect(t).toContain('6 Fahrbahnelemente')
+  })
+  it('ein Luftbild: ohne Stellen-Zusatz', () => {
+    expect(markierungStatusText([2, 2, 2], false, fb)).toMatch(/^An 3 Querschnitten wurden 1 Linien erkannt/)
+  })
 })

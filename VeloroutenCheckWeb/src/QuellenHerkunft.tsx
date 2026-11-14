@@ -9,7 +9,7 @@ export function QuellenHerkunft({ q, fehlt, amtlichTitle, avTitle }: { q?: Quell
     fahrplan: { t: 'opentransportdata', title: 'Fahrplan (opentransportdata.swiss / GTFS)' },
     markierung: { t: 'Markierung', title: 'Aus der Fahrbahnmarkierung ermittelt (lokale Auswertung): Velostreifen auf dieser Seite — oder keiner, wenn die Striche nur auf der anderen Seite liegen' },
     luftbild: { t: 'Luftbild', title: 'Aus dem Luftbild-Hinweis übernommen (Bern: SWISSIMAGE 2024 © swisstopo und Orthofoto Stadt Bern 2026, Zürich und Basel: SWISSIMAGE; Erkennung mit dem Modell remote_velo der ETH Zürich) — bitte am Luftbild prüfen' },
-    av: { t: 'AV', title: `Aus der amtlichen Vermessung ermittelt: Fahrbahn von Bordstein zu Bordstein, Median der Querschnitte alle 5 m; bei der Velostrasse die Breite = Fahrbahn ohne Parkierung (${avTitle || 'Amtliche Vermessung, geodienste.ch'})` },
+    av: { t: 'AV', title: `Aus der amtlichen Vermessung ermittelt: Fahrbahn von Bordstein zu Bordstein, Median der Querschnitte alle 1 m senkrecht zum Bord (ohne Bord quer zur OSM-Achse alle 5 m, aus OSM geschätzt); bei der Velostrasse die Breite = Fahrbahn ohne Parkierung (${avTitle || 'Amtliche Vermessung, geodienste.ch'})` },
     gemessen: { t: 'gemessen', title: `Am Luftbild gemessen: ab der Bordsteinkante der amtlichen Vermessung bis zur angeklickten Stelle der Markierung (Luftbild © swisstopo; ${avTitle || 'Amtliche Vermessung, geodienste.ch'})` },
     angenommen: { t: '≤ 2000 angenommen', art: 'q-annahme', title: 'Flächendeckende Verkehrsdaten Bern: kein Eintrag ⇒ DTV ≤ 2000 (ausserhalb Altstadt)' },
     fehlt: { t: 'Eingabe nötig', art: 'q-fehlt' },
