@@ -803,7 +803,7 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
     const q = !h.seiteOffen && (h.q > 0) === (seite === 'A') ? h.q : 0
     return [{ p: ab.punkt((hp.s0 + hp.s1) / 2, q), seite }]
   })
-  const pb = planBordGemerkt(ab, d.bordFlaechen ?? flaechen, osm ? abzweigungenVon(osm.knoten, ab) : [], haltBm)
+  const pb = planBordGemerkt(ab, d.bordFlaechen ?? flaechen, osm ? abzweigungenVon(osm.knoten, ab, osm.zufahrten) : [], haltBm)
   // Seiten mit Führungslinie im Bereich s0 … s1
   const bmSeiten = (s0: number, s1: number): Record<PlanSeite, boolean> => ({
     A: !!pb?.hat.A && pb.anteil('A', s0, s1) >= FUEHRUNG_MIN_ANTEIL, B: !!pb?.hat.B && pb.anteil('B', s0, s1) >= FUEHRUNG_MIN_ANTEIL })

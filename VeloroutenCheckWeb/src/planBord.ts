@@ -124,13 +124,14 @@ const kreuz = (a: P, b: P) => a[0] * b[1] - a[1] * b[0]
  * (s, q) des Plans gegeben (q positiv rechts) und wird hier in LV95 übersetzt (rechts der Achse = (dn, −de) wie ab.punkt).
  * Beispiel: Achse nach Osten, Arm nach Norden (richtung [0, −1]) → arm 10 m nördlich des Knotens (Bordmodell: Seite 'links').
  */
-export function abzweigungenVon(knoten: readonly KnotenBestand[], ab: Pick<Abwicklung, 'richtung'>): Abzweigung[] {
+export function abzweigungenVon(knoten: readonly KnotenBestand[], ab: Pick<Abwicklung, 'richtung'>, zufahrten: readonly { p: P; arm: P }[] = []): Abzweigung[] {
   if (typeof ab.richtung !== 'function') return []
-  return knoten.flatMap(n => n.arme.map(a => {
+  // Nachtrag C (C4, 14.11.2026, Auslegung des VeloroutenCheck): Zufahrten (service) zählen für das Bordmodell als Abzweigung
+  return [...zufahrten.map(z => ({ p: z.p, arm: z.arm, zufahrt: true })), ...knoten.flatMap(n => n.arme.map(a => {
     const t = ab.richtung(n.s), r: P = [t[1], -t[0]]
     const arm: P = [n.p[0] + 10 * (a.richtung[0] * t[0] + a.richtung[1] * r[0]), n.p[1] + 10 * (a.richtung[0] * t[1] + a.richtung[1] * r[1])]
     return { p: [n.p[0], n.p[1]] as P, arm }
-  }))
+  }))]
 }
 
 /**
@@ -148,7 +149,8 @@ export function planBord(ab: Abwicklung, flaechen: readonly PlanFlaeche[], abzwe
   // nur an einem freien Ende (keine OSM-Abzweigung im Umkreis KNOTEN_ENDE_M): an einem Knoten bleibt die Verlängerung des Bords entlang
   // der Achskrümmung (Nachtrag 6); dort gehört der Bord dahinter zur Querstrasse, und in einer engen Kurve fände die Suche des
   // Anschlusspunkts (Gerade über ANKER_SONDE_M) die Ecke nicht (Plan, Sammelliste S7)
-  const amKnoten = (p: P) => abzweigungen.some(z => Math.hypot(z.p[0] - p[0], z.p[1] - p[1]) <= KNOTEN_ENDE_M)
+  // eine Zufahrt (Nachtrag C, C4) ist kein Knoten: dort bleibt das Ende frei (Laubeggstrasse: Zufahrt «warum zu Fuss?» am Ende)
+  const amKnoten = (p: P) => abzweigungen.some(z => !z.zufahrt && Math.hypot(z.p[0] - p[0], z.p[1] - p[1]) <= KNOTEN_ENDE_M)
   const zA = amKnoten(ab.achse[0]) ? 0 : ENDE_ZUGABE_M, zE = amKnoten(ab.achse[ab.achse.length - 1]) ? 0 : ENDE_ZUGABE_M
   const modell = bordmodell({ flaechen: av, achse: achseVerlaengert(ab.achse, zA, zE), abzweigungen, schrittM: Math.max(1, L + zA + zE),
     haltestellen: haltestellen.map(h => ({ p: h.p, seite: bordSeite(h.seite) })) })

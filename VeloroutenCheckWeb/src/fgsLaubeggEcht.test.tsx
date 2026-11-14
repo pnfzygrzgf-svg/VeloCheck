@@ -109,8 +109,9 @@ describe('S1 Laubeggstrasse FGS 275422258, echter Ausschnitt der Browserprüfung
     const nahe = (p: P | null, q: P) => { expect(p).toBeTruthy(); expect(dist(p!, q)).toBeLessThan(0.01) }
     nahe(r.von, [2602252.40, 1199501.62]); nahe(r.bis, [2602241.86, 1199505.69])               // Seite A
     nahe(l.von, [2602239.80, 1199496.02]); nahe(l.bis, [2602229.20, 1199500.11])               // Seite B
-    expect(r.grund).toBe('Bordflucht über die Öffnung 11,3 m (Richtung 2,4°, Versatz 0,25 m)')
-    expect(l.grund).toBe('Bordflucht über die Öffnung 11,4 m (Richtung 0,0°, Versatz 0,00 m)')
+    // seit Nachtrag C (C4) Richtung und Versatz gegen die Achse gemessen (vorher gegen die Gerade des anderen Bords: 2,4° / 0,25 m und 0,0° / 0,00 m)
+    expect(r.grund).toBe('Bordflucht über die Öffnung 11,3 m (Richtung 2,2°, Versatz 0,24 m)')
+    expect(l.grund).toBe('Bordflucht über die Öffnung 11,4 m (Richtung 0,2°, Versatz 0,02 m)')
     // Herkunft je Streifenende: schnittBord (gemessener Rand) überbrückt genau diese Öffnung
     for (const [seite, a] of [['rechts', r], ['links', l]] as const)
       expect(schnittBord(m, seite, 'rand').ueberbrueckt.filter(x => dist(x.von, a.von!) < 0.01).map(x => x.grund)).toEqual([a.grund])
@@ -138,13 +139,12 @@ describe('S1 Laubeggstrasse FGS 275422258, echter Ausschnitt der Browserprüfung
     expect(kreuz([r.von![0] - c[0], r.von![1] - c[1]], d) / kreuz(n, d)).toBeCloseTo(-5.18, 1)
   })
   it('links findet das Bordmodell den zweiten Anschlusspunkt nur mit den Flächen hinter dem Abschnittsende (bordFlaechen, ENDE_ZUGABE_M): ' +
-    'mit den Planflächen allein (bis 1 m nach dem Ende) bleibt links «Rand unbekannt» (Punkt danach in der Mündung); in der AV liegt dort Trottoir, die zweite ' +
-    'Bordecke liegt auf dem gemessenen Rand', () => {
+    'mit den Planflächen allein (bis 1 m nach dem Ende) bleibt links «Rand unbekannt»; die Ecke der Gartenanlage in der Mündung (q 7,4) ist ' +
+    'seit Nachtrag C (C2) ein fremdes Randstück und kein Anschlusspunkt mehr; in der AV liegt dort Trottoir, die zweite Bordecke liegt auf dem gemessenen Rand', () => {
     const nur = planBord(ab, flaechen, abzweigungenVon(osm.knoten, ab), [])!.modell
     const g = abwIn(nur, 'links')
-    // ohne das Trottoir hinter dem Ende ist der Punkt danach die Ecke der Gartenanlage in der Mündung (q 7,4): nicht in der Bordflucht
-    expect([g.art, g.verbunden]).toEqual(['unbekannt', false])
-    expect(dist(g.bis!, [2602230.92, 1199496.76])).toBeLessThan(0.01)
+    expect([g.art, g.verbunden, g.bis]).toEqual(['unbekannt', false, null])
+    expect(nur.rand.links.fremd.some(t => t.some(q => dist(q, [2602230.92, 1199496.76]) < 0.01))).toBe(true)
     const aufRand = (p: P) => m.rand.links.teile.some(t => t.some(q => dist(p, q) < 0.01))
     expect([aufRand(BORDECKEN.B[0]), aufRand(BORDECKEN.B[1])]).toEqual([true, true])
     expect(bordFlaechen.length).toBeGreaterThan(flaechen.length)

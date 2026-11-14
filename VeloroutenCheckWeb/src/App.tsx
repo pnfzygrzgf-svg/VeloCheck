@@ -3045,7 +3045,7 @@ export default function App() {
     const sec = sectionsRef.current.find(s => s.id === secId)
     if (!sec || !k.teile.length) return
     const b = bestandDaten.get(secId)
-    const pb = b && !b.fehler ? planBordGemerkt(b.ab, b.bordFlaechen ?? b.flaechen, b.osm ? abzweigungenVon(b.osm.knoten, b.ab) : []) : null
+    const pb = b && !b.fehler ? planBordGemerkt(b.ab, b.bordFlaechen ?? b.flaechen, b.osm ? abzweigungenVon(b.osm.knoten, b.ab, b.osm.zufahrten) : []) : null
     const hand = sec.fgsHand?.find(h => h.id === k.id)
     const teile = hand?.teile ?? k.teile
     setMessung(null); setQsa(null); setTeilModus(false)

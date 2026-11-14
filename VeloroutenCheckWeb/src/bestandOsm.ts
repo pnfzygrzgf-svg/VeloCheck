@@ -113,9 +113,13 @@ export interface HaltGemessen { id: string; s0: number; s1: number; q: number; s
 // («Bern, Aegertenstrasse»), Bezeichnung der Kante («B»), Lage abgewickelt (s, q) und in LV95
 export interface KanteBav { id: string; sloid: string; name: string; bezeichnung: string; s: number; q: number; p: P }
 // kantenBav (seit 13.11.2026 abends): alle BAV-Kanten im Band ±KANTE_BAND_M; fehlt, solange der BAV nicht geladen ist (oder ausfiel)
-export interface BestandOsm { fgs: FgsBestand[]; knoten: KnotenBestand[]; lsa: LsaBestand[]; haltestellen: HaltBestand[]; kantenBav?: KanteBav[] }
+export interface BestandOsm { fgs: FgsBestand[]; knoten: KnotenBestand[]; lsa: LsaBestand[]; haltestellen: HaltBestand[]; kantenBav?: KanteBav[]
+  /** Nachtrag C (C4, 14.11.2026): Zufahrten auf der Achse (Knoten, an dem ein Weg highway=service von einer Strasse abgeht), je mit dem
+   *  Punkt ZUFAHRT_ARM_M auf dem Weg; nur für das Bordmodell (Einmündung statt Lücke), nicht als Knoten im Plan */
+  zufahrten?: { p: P; arm: P }[] }
 
 const AUF_ACHSE_M = 1.5      // ein Knoten liegt auf dem Abschnitt, wenn er so nahe an der Achse ist
+const ZUFAHRT_ARM_M = 10     // Nachtrag C (C4): Armpunkt einer Zufahrt so weit auf dem service-Weg (wie ABZW_ARM_M im fgsCheck)
 const FGS_M = 6              // Übergangsknoten bis so weit von der Achse (fgsCheck VERL_2)
 const FGS_SEITE_M = 15       // seit 12.11.2026: Übergangsknoten und Querungswege auf Seitenstrassen nahe der Einmündung bis so weit
 const LSA_KNOTEN_M = 30      // Lichtsignal bis so weit vom Knoten: LSA-Knoten (SichtweitenCheck LSA_ARM_M)
@@ -275,7 +279,25 @@ export function bestandAuswerten(roh: BestandRoh, achsen: P[][]): BestandOsm {
     }
     if (best) { belegt.add(best.w.id); h.plattform = { id: best.w.id, s0: r2(best.s0), s1: r2(best.s1), q: r2(best.q) } }
   }
-  return { fgs, knoten, lsa, haltestellen }
+  // Nachtrag C (C4, 14.11.2026): Zufahrten (service) an Knoten auf der Achse, die an einer Strasse hängen; Armpunkt ZUFAHRT_ARM_M auf dem Weg
+  const zufahrten: { p: P; arm: P }[] = []
+  for (const [, liste] of an) {
+    const svc = liste.filter(x => x.w.tags.highway === 'service')
+    if (!svc.length || !liste.some(x => MFZ_HW.has(x.w.tags.highway ?? ''))) continue
+    const p = liste[0].w.geom[liste[0].i], x = ab.station(p)
+    if (!imBand(x, AUF_ACHSE_M)) continue
+    for (const { w, i } of svc) for (const sd of [-1, 1]) {
+      if (i + sd < 0 || i + sd >= w.nodes.length) continue
+      let k = i + sd, ziel = w.geom[k]
+      while (Math.hypot(ziel[0] - p[0], ziel[1] - p[1]) < ZUFAHRT_ARM_M && k + sd >= 0 && k + sd < w.nodes.length) { k += sd; ziel = w.geom[k] }
+      const l = Math.hypot(ziel[0] - p[0], ziel[1] - p[1])
+      // wie bei den Knotenarmen: ein Weg entlang der Achse ist keine Zufahrt (Codeprüfung 14.11.2026: Abschnitt auf einem service-Weg)
+      const z = ab.station(ziel), ds = z.s - x.s, dq = z.q - x.q
+      if (Math.abs(dq) / (Math.hypot(ds, dq) || 1) < 0.3) continue
+      if (l > 1e-6) zufahrten.push({ p: [p[0], p[1]], arm: [p[0] + (ziel[0] - p[0]) * ZUFAHRT_ARM_M / l, p[1] + (ziel[1] - p[1]) * ZUFAHRT_ARM_M / l] })
+    }
+  }
+  return { fgs, knoten, lsa, haltestellen, zufahrten }
 }
 const r2 = (v: number) => Math.round(v * 100) / 100
 function abstandZurLinie(p: P, g: P[]): number {
