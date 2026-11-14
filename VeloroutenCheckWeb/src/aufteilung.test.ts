@@ -142,7 +142,14 @@ describe('Ausgangslage mit Trottoirs aus der AV', () => {
   it('Trottoirs ganz aussen, zählen nicht zur Fahrbahn; fehlendes Trottoir entfällt', () => {
     const s: Section = { ...defaultSection(), ist: 'Mischverkehr', fahrbahnbreite: 7, trottoir: { a: 2.43, b: NaN } }
     const a = startAufteilung(s)
-    expect(a.teile).toEqual([{ art: 'Fahrspur', breite: 3.5 }, { art: 'Fahrspur', breite: 3.5 }, { art: 'Trottoir', breite: 2.45 }])
+    expect(a.teile).toEqual([{ art: 'Fahrspur', breite: 3.5, richtung: 'B' }, { art: 'Fahrspur', breite: 3.5, richtung: 'A' }, { art: 'Trottoir', breite: 2.45 }])
+  })
+  it('V2 (14.11.2026): Gegenverkehr ohne OSM-Spuren je eine Spur B und A (wie lanes=2, Mittellinie im Plan); mit OSM lane_markings=no ' +
+    '(ohneMarkierung) ohne Richtung wie bisher; Einbahn unverändert', () => {
+    const s: Section = { ...defaultSection(), ist: 'Mischverkehr', fahrbahnbreite: 7 }
+    expect(startAufteilung(s).teile.filter(t => t.art === 'Fahrspur').map(t => t.richtung)).toEqual(['B', 'A'])
+    expect(startAufteilung({ ...s, ohneMarkierung: true }).teile.filter(t => t.art === 'Fahrspur').map(t => t.richtung)).toEqual([undefined, undefined])
+    expect(startAufteilung({ ...s, richtung: 'eine' }).teile.filter(t => t.art === 'Fahrspur').map(t => t.richtung)).toEqual([undefined])
   })
   it('Seiten tauschen tauscht die Trottoirs', () =>
     expect(tauscheSeiten({ ...defaultSection(), trottoir: { a: 2, b: 3 } }).trottoir).toEqual({ a: 3, b: 2 }))

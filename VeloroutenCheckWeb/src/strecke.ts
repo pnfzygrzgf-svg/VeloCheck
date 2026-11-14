@@ -170,6 +170,8 @@ export interface Section extends Seite {
   // Fahrspuren je Seite aus OSM (lanes, turn:lanes; seit 20.10.2026): je Spur der Pfeil, von links nach rechts in
   // Fahrtrichtung der Seite; auf der Einbahn nur a
   spuren?: { a: Markierung[]; b: Markierung[]; busA?: number; busB?: number }   // busA/B: Busspuren der Seite (OSM lanes:bus)
+  // OSM lane_markings=no (V2, 14.11.2026): Fahrbahn ohne Markierung; ohne OSM-Spuren dann keine Richtungsspuren mit Mittellinie
+  ohneMarkierung?: boolean
   mittelinsel?: Mittelinsel | null     // Mittelinsel aus der AV (mittelinsel, seit 20.10.2026); null = gesucht, keine
   // Mittelstreifen (lange Insel, breitenmessung.ts mittelstreifen, seit 21.10.2026): trennt die Fahrbahn von einem zweiten
   // Fahrbahnteil (Gegenfahrbahn, ÖV-Trassee); nur Hinweis, die Fahrbahn reicht bis zum Streifen
@@ -467,6 +469,7 @@ export function candToSection(c0: Cand, gleich = true): Section {
       ...((vorA ? sp.busVor : sp.busRueck) ? { busA: vorA ? sp.busVor : sp.busRueck } : {}),
       ...((vorA ? sp.busRueck : sp.busVor) ? { busB: vorA ? sp.busRueck : sp.busVor } : {}) }
   }
+  if (c.osmTags?.lane_markings === 'no') s.ohneMarkierung = true
   s.peilungA = peilungEntlang(c.geom, aWay === 'rechts')
   s.candsGegenA = aWay === 'rechts' ? [] : [c.id]
   if (c.bern?.luftbild) s.luftbild = { a: c.bern.luftbild[aWay], b: c.bern.luftbild[bWay] }

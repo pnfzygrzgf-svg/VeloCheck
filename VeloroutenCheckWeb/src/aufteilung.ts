@@ -961,6 +961,10 @@ function startAufteilungRoh(s: Section, stadt: Stadt, breiten?: Partial<Record<I
   // Spur liegt zur Mitte hin; das Tram fährt auf der innersten Spur jeder Richtung
   const spurenMit = (breite: number, art: TeilArt): { b: Teil[]; a: Teil[] } => {
     const gegen: Teil[] = gegenOev ? [{ art, breite, richtung: 'B', ...(art === 'Tram' ? {} : { bild: 'bus' as const }) }] : []
+    // V2 (14.11.2026, Entscheid des Nutzers): Gegenverkehr ohne OSM-Spuren wie lanes=2, je eine Spur B und A mit Richtung (die Pläne
+    // zeichnen dazwischen die Mittellinie, Laubeggstrasse); nennt OSM lane_markings=no (s.ohneMarkierung), ohne Richtung wie bisher
+    if (!osm && s.richtung !== 'eine' && !s.ohneMarkierung && nSpuren - gegen.length === 2)
+      return { b: [{ art, breite, richtung: 'B' }], a: [{ art, breite, richtung: 'A' }] }
     if (!osm) return { b: gegen, a: Array.from({ length: nSpuren - gegen.length }, () => ({ art, breite })) }
     const spur = (m: Markierung, r: 'A' | 'B', innen: boolean): Teil => ({ art: art === 'Tram' && !innen ? 'Fahrspur' : art, breite,
       ...(s.richtung === 'eine' && !gegenOev ? {} : { richtung: r }), ...(m !== 'keine' ? { markierung: m } : {}) })

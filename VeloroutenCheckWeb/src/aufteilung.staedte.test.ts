@@ -114,7 +114,8 @@ describe('startAufteilung je Stadt', () => {
   it('Luzern: gemeinsame Fahrbahn unter 2 × 3,25 = 6,50 m Rest', () => {
     const s: Section = { ...defaultSection(), ist: 'Mischverkehr', parkenRechts: 'nein', fahrbahnbreite: 6.3 }
     expect(startAufteilung(s, 'luzern').teile).toEqual([T('Gemeinsam', 6.3)])
-    expect(startAufteilung(s, 'bern').teile).toEqual([T('Fahrspur', 3.15), T('Fahrspur', 3.15)])
+    // V2 (14.11.2026): ohne OSM-Spuren je eine Spur Richtung B und A (mit Mittellinie im Plan)
+    expect(startAufteilung(s, 'bern').teile).toEqual([{ ...T('Fahrspur', 3.15), richtung: 'B' }, { ...T('Fahrspur', 3.15), richtung: 'A' }])
   })
   it('versetzte Parkierung (abwechselnd A und B): nur die tiefere zählt, die andere bleibt für die Bewertung', () => {
     const s: Section = { ...defaultSection(), ist: 'Mischverkehr', parkenRechts: 'ja', fahrbahnbreite: 10.55,

@@ -1083,6 +1083,15 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
       verf, { ...(genau ? {} : { restMin: REST_RUNDUNG_M }), fbTitel: fbTitel(vSeg, herkunft, ort) })
       .filter(x => mitE0 || x.ebene !== 0)
     const fbTeile = teile.filter(t => istFahrbahnTeil(t) && !t.versetzt && Number.isFinite(t.breite) && t.breite > 0)
+    // V1 (14.11.2026, Entscheid des Nutzers): im Änderungsplan eine zweite, gelb-olive Elementkette an den Linien von heute, nur für die
+    // geänderten Elemente (Breite geändert oder entfernt), ohne Klammern; sie liegt auf der anderen Seite der Profillinie als die
+    // Ketten 1 und 2 (die rote Kette der Planung bleibt auf der Profillinie)
+    const heuteTeile = aend && mitE0 && sg?.ausgangHeute ? sg.ausgangHeute : null
+    const geaendertHeute = new Set<Teil>(!heuteTeile ? [] : (sg!.aenderungen ?? []).flatMap(a => (a.status === 'breite' && a.alt ? [a.alt]
+      : a.status === 'entfernt' && a.index != null && heuteTeile[a.index] ? [heuteTeile[a.index]] : [])))
+    const fbHeuteTeile = heuteTeile ? heuteTeile.filter(t => istFahrbahnTeil(t) && !t.versetzt && Number.isFinite(t.breite) && t.breite > 0) : []
+    const e0Heute = heuteTeile && geaendertHeute.size ? masskette(heuteTeile, randB, randA).filter(x => x.ebene === 0)
+      .map((st, i) => ({ st, t: fbHeuteTeile[i] })).filter(x => !!x.t && geaendertHeute.has(x.t) && x.t.art !== 'Mittelinsel') : []
     // Ketten 1 und 2 zum Segmentanfang (−s); am Anfang der Strecke (kein Platz davor) zur anderen Seite
     const rs = p.s - 2 * versatz >= 0 ? -1 : 1
     // Am Fussgängerstreifen liegt die Kette neben den Balken (Nutzerwunsch 13.11.2026): 3,5 m zur Seite der Ketten 1 und 2 (rs),
@@ -1114,6 +1123,19 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
               {linie('l', a, b, 0.7, fa)}{strich('a', a, a, b, fa)}{strich('b', b, a, b, fa)}
               {massText('z', a, b, st.text, weg, abstand, fa, st.titel ?? (st.alt != null ? `heute ${m2(st.alt)} m, neu ${st.text} m` : undefined))}
               {kurz && massText('k', a, b, kurz, zuKette, 4, fa)}
+            </g>
+          )
+        })}
+        {/* V1: Masse von heute der geänderten Elemente, gelb-olive, an den Linien von heute (Kette auf der anderen Seite der Profillinie) */}
+        {/* ohne Kurzzeichen: sie stünden auf den Zahlen der roten Kette; die Elemente nennt die rote Kette gleich daneben */}
+        {e0Heute.map(({ st }, i) => {
+          const sH = Math.max(0, Math.min(L, sk - rs * versatz))
+          const a = PK(sH, st.q0), b = PK(sH, st.q1)
+          return (
+            <g key={`h0-${i}`} className="plan-mass-heute">
+              {linie('hl', plus(PK(sk, st.q0), weg, 2), plus(a, weg, 3), 0.4, WEG_OLIVE)}{linie('hr', plus(PK(sk, st.q1), weg, 2), plus(b, weg, 3), 0.4, WEG_OLIVE)}
+              {linie('l', a, b, 0.7, WEG_OLIVE)}{strich('a', a, a, b, WEG_OLIVE)}{strich('b', b, a, b, WEG_OLIVE)}
+              {massText('z', a, b, st.text, weg, 4, WEG_OLIVE, `heute ${st.text} m`)}
             </g>
           )
         })}
@@ -1372,7 +1394,14 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
           // ohne Parkierung (seit 13.11.2026 abends; Nutzer: olive Linien entlang einer Seite, auf der die Parkplätze bleiben, weil der
           // Querschnitt von heute dort eine Parkierung führt, die AV aber keine Felder hat): das Entfernen zeigen die Felder selbst
           // Seit 13.11.2026 abends je Grenze (Index) statt je Abstand vom Rand B; verglichen mit den Linien der Planung an der Segmentmitte
-          const wegLinien = [...new Set(entfernt.filter(x => x.t.art !== 'Mittelinsel' && x.t.art !== 'Parkierung').flatMap(x => [x.j, x.j + 1]))]
+          // V1 (14.11.2026, Entscheid des Nutzers): auch die Grenzen von heute eines Elements mit geänderter Breite (die bestehende Linie,
+          // die wegfällt, gelb-olive gestrichelt; die neue rot), ohne die, deren Lage gleich bleibt (Filter unten, unter 5 cm)
+          // Nur Grenzen, an denen heute eine Markierung liegt (grenzLinie); die Grenze Fahrspur–Parkierung trägt keine Linie
+          const geaendert = !aend ? [] : (sg.aenderungen ?? []).filter(a => a.status === 'breite' && a.alt).map(a => ({ t: a.alt!, j: fbHeute.indexOf(a.alt!) }))
+            .filter(x => x.j >= 0)
+          const kanten = (xs: { t: Teil; j: number }[]) => xs.filter(x => x.t.art !== 'Mittelinsel' && x.t.art !== 'Parkierung').flatMap(x => [x.j, x.j + 1])
+          const kantenGeaendert = kanten(geaendert).filter(k => k > 0 && k < fbHeute.length && !!grenzLinie(fbHeute[k - 1], fbHeute[k]))
+          const wegLinien = [...new Set([...kanten(entfernt), ...kantenGeaendert])]
             .filter(k => k > 0 && k < fbHeute.length && !planLinien.some(p => { const h = grenzeHeute(mitteSt, k); return h != null && Math.abs(p - h) < 0.05 }))
           return <g key={`band${sg.id}`}>
             {/* Entfernen (Änderungsplan; seit 13.11.2026, Prüfung Änderungsplan, nur Linien): Grenzlinien gelb-olive gestrichelt
@@ -1846,6 +1875,7 @@ function AenderungTabelle() {
           ))}
         </tbody>
       </table>
+      <div className="plan-legende-zeile"><span>Breite geändert: Linie und Mass von heute gelb-olive (Mass neben der Profillinie), neu rot</span></div>
       <div className="plan-legende-zeile"><span>Kopfzeile je Segment: Bilanz «− n PP · + VS A 2,50 · FS 4,20 → 5,50 · − P A»; Parkfelder entfernt mit «− n PP»</span></div>
     </div>
   )
