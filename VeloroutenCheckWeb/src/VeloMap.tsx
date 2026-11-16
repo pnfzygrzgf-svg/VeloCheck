@@ -713,14 +713,18 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
       const nr = nummern?.get(c.id)
       if (!nr || c.geom.length < 2) continue
       const k = Math.floor(c.geom.length / 2), p = c.geom.length % 2 ? c.geom[k] : { lat: (c.geom[k - 1].lat + c.geom[k].lat) / 2, lon: (c.geom[k - 1].lon + c.geom[k].lon) / 2 }
-      L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [30, 14], iconAnchor: [15, 19],
+      // Hinweis des Nutzers 16.11.2026: die Nummer lag 12 px über der Linie und die Marke A (17 px quer zum Segment) deckte sie bei
+      // west–östlichen Segmenten zu; jetzt liegt die Nummer auf der Linie und A/B so weit quer daneben, dass sie sie nie berühren
+      L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [30, 14], iconAnchor: [15, 7],
         html: `<div style="width:30px;height:14px;border-radius:7px;background:#ffffff;color:#1e293b;border:1px solid #1e293b;font:600 10px/12px system-ui,sans-serif;text-align:center;white-space:nowrap">${escapeHtml(nr)}</div>` }) }).addTo(lg)
       // Seite A und B (seit 12.11.2026): kleine Marken rechts (A) und links (B) der Fahrtrichtung der Seite A, quer zum Segment
       // versetzt (Peilung des Segments an der Mitte; die Karte ist genordet, der Versatz ist in Bildpunkten)
       const inWay = seiteA?.get(c.id)
       if (inWay != null) {
         const a = c.geom[Math.max(0, k - 1)], b = c.geom[Math.min(c.geom.length - 1, k)]
-        const th = ((inWay ? peilung(a, b) : peilung(b, a)) * Math.PI) / 180, d = 17
+        const th = ((inWay ? peilung(a, b) : peilung(b, a)) * Math.PI) / 180
+        // Abstand: halbe Marke (7) + 3 px Luft + Ausdehnung der Nummer (30 × 14) in Querrichtung
+        const d = 10 + 15 * Math.abs(Math.cos(th)) + 7 * Math.abs(Math.sin(th))
         const dx = Math.cos(th) * d, dy = Math.sin(th) * d   // rechts der Fahrtrichtung auf dem Bild
         for (const [seite, sx, sy] of [['A', dx, dy], ['B', -dx, -dy]] as const) {
           L.marker([p.lat, p.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [14, 14], iconAnchor: [7 - sx, 7 - sy],

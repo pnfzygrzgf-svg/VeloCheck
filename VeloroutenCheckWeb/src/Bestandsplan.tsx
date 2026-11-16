@@ -1410,6 +1410,8 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
           const kantenGeaendert = kanten(geaendert).filter(k => k > 0 && k < fbHeute.length && !!grenzLinie(fbHeute[k - 1], fbHeute[k]))
           const wegLinien = [...new Set([...kanten(entfernt), ...kantenGeaendert])]
             .filter(k => k > 0 && k < fbHeute.length && !planLinien.some(p => { const h = grenzeHeute(mitteSt, k); return h != null && Math.abs(p - h) < 0.05 }))
+          const rPfeil = (t: Teil, i: number): Richtung | undefined => (t.richtung === 'A' || t.richtung === 'B' ? t.richtung
+            : t.art === 'Fahrspur' || t.art === 'Tram' || t.art === 'Umweltspur' ? (sg.einbahn ? 'A' : linksFb[i] ? 'B' : 'A') : undefined)
           return <g key={`band${sg.id}`}>
             {/* Entfernen (Änderungsplan; seit 13.11.2026, Prüfung Änderungsplan, nur Linien): Grenzlinien gelb-olive gestrichelt
                 3 m / 3 m, eine entfernte Insel als gestrichelter Umriss */}
@@ -1433,11 +1435,13 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
                   {!aend && baender && farbe && !insel && polygon(i).map((pts, m) => <polygon key={`b${m}`} points={pts} fill={farbe} fillOpacity={0.1} stroke="none" />)}
                   {insel && polygon(i).map((pts, m) => <polygon key={`i${m}`} points={pts} fill="none" stroke={neu ? NEU_ROT : '#15803d'} strokeWidth={neu ? 1 : 0.6} strokeOpacity={neu ? 1 : 0.8} strokeDasharray="6 4" />)}
                   {t.art === 'Parkierung' && !avPark(qm) && polygon(i).map((pts, m) => <polygon key={`p${m}`} points={pts} fill="none" stroke={neu ? NEU_ROT : '#111827'} strokeWidth={0.8} className="plan-park-umriss" />)}
-                  {spur && t.richtung && pfeilStellen.map(s => {
+                  {/* Hinweis des Nutzers 16.11.2026: Pfeile auch auf Fahrspuren ohne Richtung (Einbahn, OSM ohne Richtungsspuren, Planung
+                      aus dem Vorschlag): Richtung wie beim Velo-Piktogramm aus der Lage; Gemeinsam, Kern und Velostrasse bleiben ohne */}
+                  {spur && rPfeil(t, i) && pfeilStellen.map(s => {
                     const lg = lagenBei(s)[i]
                     if (!lg || lg.q1 - lg.q0 < 0.5) return null   // Spur an der Engstelle ohne Platz bzw. in einer Lücke: kein Pfeil
                     const [px, py] = P(s, (lg.q0 + lg.q1) / 2), dr = drehung(s)
-                    const d = markierungsPfad(px, py, dirImPlan(t.richtung), t.markierung, l, h)
+                    const d = markierungsPfad(px, py, dirImPlan(rPfeil(t, i)), t.markierung, l, h)
                     return <g key={s} transform={dr ? `rotate(${dr.toFixed(1)} ${f1(px)} ${f1(py)})` : undefined}><path d={d} fill="none" stroke="#fff" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
                       <path d={d} fill="none" stroke="#111827" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" /></g>
                   })}

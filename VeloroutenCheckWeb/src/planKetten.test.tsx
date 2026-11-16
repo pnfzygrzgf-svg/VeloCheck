@@ -123,3 +123,23 @@ describe('Hilfen der Kette (Bestandsplan.tsx)', () => {
     expect(bordBreiteBei([{ s: 0, links: -4, rechts: null }])(0)).toBeNull()
   })
 })
+
+// Hinweis des Nutzers 16.11.2026: Spurpfeile in allen drei Planarten, auch auf Fahrspuren ohne Richtung (Planung aus dem Vorschlag,
+// Einbahn, OSM ohne Richtungsspuren); Kern und gemeinsame Fahrbahn bleiben ohne Pfeil
+describe('Spurpfeile in Bestand, Planung und Änderungen', () => {
+  const pfeile = (html: string) => (html.match(/stroke="#111827" stroke-width="1.6"/g) ?? []).length
+  const mitRichtung = [t('Trottoir', 2), t('Fahrspur', 3, { richtung: 'B' }), t('Fahrspur', 3, { richtung: 'A', markierung: 'links' }), t('Fahrspur', 2, { richtung: 'A' }), t('Trottoir', 2)]
+  const ohneRichtung = [t('Trottoir', 2), t('Fahrspur', 4), t('Fahrspur', 4), t('Trottoir', 2)]
+  it('ohne Richtung: Pfeile aus der Lage, wie mit Richtung', () => {
+    const r = raender(() => 8)
+    const a = pfeile(svg(daten(seg({ ausgang: mitRichtung.slice(0, 3).concat([t('Fahrspur', 2, { richtung: 'A' }), t('Trottoir', 2)]) }), r)))
+    const b = pfeile(svg(daten(seg({ ausgang: ohneRichtung }), r)))
+    expect(a).toBeGreaterThan(0)
+    expect(b).toBeGreaterThan(0)
+    for (const modus of ['planung', 'aenderung'] as const)
+      expect(pfeile(svg({ ...daten(seg({ ausgang: ohneRichtung, ...(modus === 'aenderung' ? { ausgangHeute: mitRichtung, aenderungen: [] } : {}) }), r), modus, planung: true }))).toBeGreaterThan(0)
+  })
+  it('Kernfahrbahn ohne Pfeil', () => {
+    expect(pfeile(svg(daten(seg({ ausgang: [t('Trottoir', 2), t('Velostreifen', 1.5), t('Kernfahrbahn', 5), t('Velostreifen', 1.5), t('Trottoir', 2)] }), raender(() => 8))))).toBe(0)
+  })
+})
