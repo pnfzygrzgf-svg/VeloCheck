@@ -883,7 +883,9 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
   // des Streifens entlang der Fahrbahn (von Hand, sonst 4 m wie bisher).
   // Codeprüfung 16.11.2026 (FB3): die Streifenenden am physischen Bord wie im fgsCheck (Bordmodell mit eigenerRand false); am «Rand der
   // eigenen Fahrbahn» fehlen Strecken, die die Teilverdeckung abtrennt (Querung 1416: 16,39 statt 10,75 m)
-  const pbPhys = planBordGemerkt(ab, d.bordFlaechen ?? flaechen, osm ? abzweigungenVon(osm.knoten, ab, osm.zufahrten) : [], haltBm, { eigenerRand: false })
+  // ohne die fast parallelen Arme (nurInsel, FB11), wie der fgsCheck: dort fiel mit ihnen am Eigerplatz ein Teilstreifen über die Insel weg
+  const pbPhys = planBordGemerkt(ab, d.bordFlaechen ?? flaechen, osm ? abzweigungenVon(osm.knoten, ab, osm.zufahrten).filter(z => !z.nurInsel) : [],
+    haltBm, { eigenerRand: false })
   const fgsBord = useMemo(() => (pbPhys ? [...schnittBord(pbPhys.modell, 'links', 'rand').teile, ...schnittBord(pbPhys.modell, 'rechts', 'rand').teile] : null), [pbPhys])
   type StreifenTeil = { q0: number; q1: number; s: number; laenge: number; sq: [SQ, SQ]; lv: [Lv95, Lv95] }
   type FgsStreifen = StreifenTeil & { bord: [number, number]; bordLv: [Lv95, Lv95]; teile: StreifenTeil[]; vonHand: boolean; breite: number }
