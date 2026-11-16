@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { INSEL_GRAU, lagenAnRaendern, LINKS, NEU_ROT, OBEN, PlanSvg, planRahmen, Q_MAX, type PlanDaten, type PlanSegment } from './Bestandsplan'
 import { kurzbilanz, querschnittAenderungen } from './aenderungen'
 import { abwicklung, fahrbahnraender, flaechenAbwickeln, lageAbbildung } from './bestand'
-import { bordSeite, planBord } from './planBord'
+import { abzweigungenVon, bordSeite, planBord } from './planBord'
 import type { Teil } from './aufteilung'
 import type { AvFlaecheLv, P } from './kartenbaustein/bordmodell'
 import type { HaltBestand, KnotenBestand } from './bestandOsm'
@@ -346,5 +346,27 @@ describe('Verbindung entlang ihrer Linie in einer Kurve', () => {
     // die gerade Verbindung der Enden läge in der Mitte deutlich innerhalb des Bogens
     const a = l[0][0], b = l[0][l[0].length - 1], m: P = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
     expect(54 - radius(m)).toBeGreaterThan(0.05)
+  })
+})
+
+// Codeprüfung 16.11.2026 (FB3, FB11)
+describe('Codeprüfung 16.11.2026: Bord für Streifenenden und Seiteninseln', () => {
+  // Seiteninsel 9 m (E 45…54, N −7…−5) in der Fahrbahn N −14…5, OSM-Abzweigung dahinter: mit eigenem Rand ist die Inselkante fremd
+  const ins = rechteck(45, 54, -7, -5)
+  const av = [fl('Strasse_Weg', rechteck(-50, 150, -14, 5), ins.slice().reverse()), fl('Verkehrsinsel', ins),
+    fl('Trottoir', rechteck(-50, 150, 5, 8)), fl('Trottoir', rechteck(-50, 150, -17, -14))]
+  it('FB3: planBord mit eigenerRand false (Streifenenden am physischen Bord) entfernt keine Randstücke als fremd', () => {
+    const d = daten(av, [pt(0, 0), pt(100, 0)], VS16)
+    const z = [{ p: pt(40, -10), arm: pt(50, -10) }]
+    expect(planBord(d.ab, d.flaechen, z)!.modell.rand.rechts.fremd.length).toBe(1)
+    expect(planBord(d.ab, d.flaechen, z, [], { eigenerRand: false })!.modell.rand.rechts.fremd.length).toBe(0)
+  })
+  it('FB11: fast parallele Arme eines Knotens (inselArme) gehen als Abzweigung nurInsel ans Bordmodell, die Stummel wie bisher', () => {
+    const d = daten(gerade(), [pt(0, 0), pt(100, 0)], VS16)
+    const k = { id: 1, s: 50, q: 0, p: pt(50, 0), arme: [{ name: 'Quer', hw: 'residential', richtung: [0, 1] as [number, number], einbahn: false }],
+      armeTotal: 3, lsa: false, name: 'Quer', inselArme: [[0.97, -0.24] as [number, number]] }
+    const z = abzweigungenVon([k], d.ab)
+    expect(z.map(x => x.nurInsel ?? false)).toEqual([false, true])
+    expect(z[1].arm![0] - pt(50, 0)[0]).toBeCloseTo(9.7, 1)
   })
 })

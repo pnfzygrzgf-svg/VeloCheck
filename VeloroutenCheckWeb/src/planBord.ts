@@ -10,7 +10,7 @@
 // Beispiel: Fahrbahn N −4…4 mit Trottoir, Achse (0,0)–(50,0) 8° schief → kante('B', s, 1.6) liegt an jeder Station auf N 2,40.
 import type { Abwicklung, PlanFlaeche } from './bestand'
 import type { KnotenBestand } from './bestandOsm'
-import { bordmodell, parallele, type Abzweigung, type AvFlaecheLv, type Bordmodell, type P, type Seite } from './kartenbaustein/bordmodell'
+import { bordmodell, parallele, type Abzweigung, type AvFlaecheLv, type BordAuslegung, type Bordmodell, type P, type Seite } from './kartenbaustein/bordmodell'
 
 export type PlanSeite = 'A' | 'B'
 
@@ -127,11 +127,14 @@ const kreuz = (a: P, b: P) => a[0] * b[1] - a[1] * b[0]
 export function abzweigungenVon(knoten: readonly KnotenBestand[], ab: Pick<Abwicklung, 'richtung'>, zufahrten: readonly { p: P; arm: P }[] = []): Abzweigung[] {
   if (typeof ab.richtung !== 'function') return []
   // Nachtrag C (C4, 14.11.2026, Auslegung des VeloroutenCheck): Zufahrten (service) zählen für das Bordmodell als Abzweigung
-  return [...zufahrten.map(z => ({ p: z.p, arm: z.arm, zufahrt: true })), ...knoten.flatMap(n => n.arme.map(a => {
+  const armPunkt = (n: KnotenBestand, rq: readonly [number, number]): P => {
     const t = ab.richtung(n.s), r: P = [t[1], -t[0]]
-    const arm: P = [n.p[0] + 10 * (a.richtung[0] * t[0] + a.richtung[1] * r[0]), n.p[1] + 10 * (a.richtung[0] * t[1] + a.richtung[1] * r[1])]
-    return { p: [n.p[0], n.p[1]] as P, arm }
-  }))]
+    return [n.p[0] + 10 * (rq[0] * t[0] + rq[1] * r[0]), n.p[1] + 10 * (rq[0] * t[1] + rq[1] * r[1])]
+  }
+  // FB11 (Codeprüfung 16.11.2026): fast parallele Arme nur für die Seiteninsel (nurInsel)
+  return [...zufahrten.map(z => ({ p: z.p, arm: z.arm, zufahrt: true })),
+    ...knoten.flatMap(n => n.arme.map(a => ({ p: [n.p[0], n.p[1]] as P, arm: armPunkt(n, a.richtung) }))),
+    ...knoten.flatMap(n => (n.inselArme ?? []).map(rq => ({ p: [n.p[0], n.p[1]] as P, arm: armPunkt(n, rq), nurInsel: true })))]
 }
 
 /**
@@ -140,7 +143,7 @@ export function abzweigungenVon(knoten: readonly KnotenBestand[], ab: Pick<Abwic
  * Plan (für die Bucht).
  */
 export function planBord(ab: Abwicklung, flaechen: readonly PlanFlaeche[], abzweigungen: readonly Abzweigung[] = [],
-  haltestellen: readonly { p: P; seite: PlanSeite }[] = []): PlanBord | null {
+  haltestellen: readonly { p: P; seite: PlanSeite }[] = [], auslegung: BordAuslegung = {}): PlanBord | null {
   const av: AvFlaecheLv[] = flaechen.filter(f => f.lv?.length).map(f => ({ art: f.art, ringe: f.lv! }))
   const L = ab.laenge
   if (!av.some(f => f.art === 'Strasse_Weg') || ab.achse.length < 2 || !(L > 0)) return null
@@ -153,7 +156,7 @@ export function planBord(ab: Abwicklung, flaechen: readonly PlanFlaeche[], abzwe
   const amKnoten = (p: P) => abzweigungen.some(z => !z.zufahrt && Math.hypot(z.p[0] - p[0], z.p[1] - p[1]) <= KNOTEN_ENDE_M)
   const zA = amKnoten(ab.achse[0]) ? 0 : ENDE_ZUGABE_M, zE = amKnoten(ab.achse[ab.achse.length - 1]) ? 0 : ENDE_ZUGABE_M
   const modell = bordmodell({ flaechen: av, achse: achseVerlaengert(ab.achse, zA, zE), abzweigungen, schrittM: Math.max(1, L + zA + zE),
-    haltestellen: haltestellen.map(h => ({ p: h.p, seite: bordSeite(h.seite) })) })
+    haltestellen: haltestellen.map(h => ({ p: h.p, seite: bordSeite(h.seite) })), auslegung })
   const station = (p: P) => (ab.stationFrei ?? ab.station)(p).s
   const sAchse = (p: P) => modell.achse.station(p).s, LM = modell.achse.laenge
   // an den Abschnittsenden (Schnitt des Bordmodells) gerade verlängert, nur für die Zeichnung; Lücken bleiben
@@ -256,15 +259,16 @@ export function planBord(ab: Abwicklung, flaechen: readonly PlanFlaeche[], abzwe
 // Blättern, und PlanSvg rechnet bei jedem Rendern; das Bordmodell braucht für 600 m einige Dutzend Millisekunden
 const GEMERKT = new WeakMap<object, WeakMap<object, Map<string, PlanBord | null>>>()
 export function planBordGemerkt(ab: Abwicklung, flaechen: readonly PlanFlaeche[], abzweigungen: readonly Abzweigung[] = [],
-  haltestellen: readonly { p: P; seite: PlanSeite }[] = []): PlanBord | null {
+  haltestellen: readonly { p: P; seite: PlanSeite }[] = [], auslegung: BordAuslegung = {}): PlanBord | null {
   if (!flaechen.some(f => f.lv?.length)) return null
-  const schluessel = JSON.stringify([abzweigungen.map(z => [z.p, z.arm ?? null, z.seite ?? null]), haltestellen.map(h => [h.p, h.seite])])
+  const schluessel = JSON.stringify([abzweigungen.map(z => [z.p, z.arm ?? null, z.seite ?? null, z.nurInsel ?? false]), haltestellen.map(h => [h.p, h.seite]),
+    auslegung.eigenerRand === false ? 'phys' : 'eigen'])
   let jeAb = GEMERKT.get(ab)
   if (!jeAb) { jeAb = new WeakMap(); GEMERKT.set(ab, jeAb) }
   let jeFl = jeAb.get(flaechen)
   if (!jeFl) { jeFl = new Map(); jeAb.set(flaechen, jeFl) }
   if (jeFl.has(schluessel)) return jeFl.get(schluessel)!
-  const pb = planBord(ab, flaechen, abzweigungen, haltestellen)
+  const pb = planBord(ab, flaechen, abzweigungen, haltestellen, auslegung)
   if (jeFl.size >= 8) jeFl.clear()
   jeFl.set(schluessel, pb)
   return pb

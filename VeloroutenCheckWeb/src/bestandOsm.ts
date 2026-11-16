@@ -92,8 +92,13 @@ export interface FgsBestand { id: number; s: number; q: number; p: P; signal: bo
   // (Bestandsplan.fgsAufSeitenstrasse). linie/laenge/linieSQ: der Querungsweg (footway=crossing) in LV95, seine Länge [m] und
   // abgewickelt in (s, q), damit der Plan auch eine schräge Einmündung richtig zeichnet.
   seitenstrasse: boolean; linie?: P[]; laenge?: number; linieSQ?: SQ[] }
+/** FB11 (Codeprüfung 16.11.2026): so weit muss ein fast paralleler Arm rund 10 m nach dem Knoten neben der Achse liegen, damit er nicht die Achse selbst ist */
+export const INSEL_ARM_WEG_M = 1
 export interface ArmBestand { name: string; hw: string; richtung: [number, number]; einbahn: boolean }   // richtung: Einheitsvektor in (s, q)
-export interface KnotenBestand { id: number; s: number; q: number; p: P; arme: ArmBestand[]; armeTotal: number; lsa: boolean; name: string }   // arme: nur die Stummel abseits der Achse; armeTotal: alle Strassenarme
+export interface KnotenBestand { id: number; s: number; q: number; p: P; arme: ArmBestand[]; armeTotal: number; lsa: boolean; name: string   // arme: nur die Stummel abseits der Achse; armeTotal: alle Strassenarme
+  /** Codeprüfung 16.11.2026 (FB11): fast parallele Arme (unter rund 17,5° zur Achse), die nicht die Achse selbst sind: nur für die
+   *  Seiteninsel des Bordmodells (Abzweigung nurInsel), nicht als Stummel. Fehlt in älteren Ständen */
+  inselArme?: [number, number][] }
 export interface LsaBestand { id: number; s: number; q: number; p: P; fussgaenger: boolean }
 export interface HaltBestand { id: number; s: number; q: number; p: P; name: string; tram: boolean; seiteOffen?: boolean; bucht?: boolean   // seiteOffen: nur Halteposition auf der Achse, Seite unbekannt; bucht: OSM bus_bay
   // Seit 13.11.2026 abends (Nutzerbefund Aegertenstrasse: der OSM-Punkt liegt in der Mitte des Zickzackfelds, die BAV-Haltekante am
@@ -232,7 +237,7 @@ export function bestandAuswerten(roh: BestandRoh, achsen: P[][]): BestandOsm {
     const p = liste[0].w.geom[liste[0].i]
     const x = ab.station(p)
     if (!imBand(x, AUF_ACHSE_M)) continue
-    const arme: ArmBestand[] = []
+    const arme: ArmBestand[] = [], inselArme: [number, number][] = []
     for (const { w, i } of strasse) for (const sd of [-1, 1]) {
       const j = i + sd
       if (j < 0 || j >= w.nodes.length) continue
@@ -240,13 +245,15 @@ export function bestandAuswerten(roh: BestandRoh, achsen: P[][]): BestandOsm {
       let k = j, weit = 0, ziel = w.geom[j]
       while (weit < 10 && k + sd >= 0 && k + sd < w.nodes.length) { weit = Math.hypot(w.geom[k][0] - p[0], w.geom[k][1] - p[1]); if (weit >= 10) break; k += sd; ziel = w.geom[k] }
       const z = ab.station(ziel), ds = z.s - x.s, dq = z.q - x.q, l = Math.hypot(ds, dq) || 1
-      // Arme entlang der Achse selbst (der Abschnitt) nicht als Stummel: sie sind der Plan
-      if (Math.abs(dq) / l < 0.3) continue
+      // Arme entlang der Achse selbst (der Abschnitt) nicht als Stummel: sie sind der Plan. FB11: ein fast paralleler Arm, dessen Punkt
+      // rund 10 m weiter mehr als INSEL_ARM_WEG_M neben der Achse liegt, ist ein eigener Arm (nur für die Seiteninsel)
+      if (Math.abs(dq) / l < 0.3) { if (Math.abs(dq) > INSEL_ARM_WEG_M) inselArme.push([ds / l, dq / l]); continue }
       const ow = w.tags.oneway === 'yes' || w.tags.oneway === '-1'
       arme.push({ name: w.tags.name ?? '', hw: w.tags.highway ?? '', richtung: [ds / l, dq / l], einbahn: ow })
     }
     const name = [...new Set(arme.map(a => a.name).filter(Boolean))].join(' / ')
-    knoten.push({ id: n, s: x.s, q: x.q, p, arme, armeTotal: armeZahl, lsa: signalNah(p, 3) || signalNah(p, LSA_KNOTEN_M), name })
+    knoten.push({ id: n, s: x.s, q: x.q, p, arme, armeTotal: armeZahl, lsa: signalNah(p, 3) || signalNah(p, LSA_KNOTEN_M), name,
+      ...(inselArme.length ? { inselArme } : {}) })
   }
   knoten.sort((a, b) => a.s - b.s)
   const lsa: LsaBestand[] = roh.ampeln.map(a => ({ a, x: ab.station(a.p) })).filter(({ x }) => imBand(x, 15))
