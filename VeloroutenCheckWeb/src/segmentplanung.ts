@@ -11,7 +11,7 @@
 // ausdrückliche Feldliste: was je Segment gilt, kommt vom Segment, alles andere vom Abschnitt.
 
 import { bewerteAufteilung, formJeSeite, herkunftVon, startAufteilung, markierungPasst, istFahrbahnTeil, istSchutzinsel, mitSeitenraum, pfeileVon, vorgabe,
-  type Aufteilung, type PlanHerkunft, type Teil } from './aufteilung'
+  markierungAus, type Markierung, type Aufteilung, type PlanHerkunft, type Teil } from './aufteilung'
 import { bewerteAbschnitt } from './bewertung'
 import { formAnzeige, type BreitenSoll, type IstFuehrungsform, type Routentyp, type Stadt } from './fuehrungsform'
 import { HS_UMFAHRUNG, aufteilungAusVorschlag, eingabenVon, fahrbahnMitRandstein, katalog, kopie, alleVarianten, konzeptAnwenden, konzeptPasst,
@@ -816,33 +816,68 @@ const sperrt = (t: Teil) => t.art === 'Kernfahrbahn' || t.art === 'Velostrasse' 
 // Spuren einer Richtung ohne n Abbiegespuren (seit 13.11.2026). spuren: in Fahrtrichtung von innen (Mitte) nach aussen. Es fällt
 // zuerst die innerste reine Abbiegespur weg (Pfeil ohne «geradeaus», etwa «links»: die Geradeausspur bleibt), sonst die
 // innerste Fahrspur (keine Tramspur); die übrigen behalten ihre Pfeile. Eine Spur bleibt immer.
-export function ohneAbbiegespuren(spuren: Teil[], n: number): Teil[] {
+// zusammen (Hinweis des Nutzers 16.11.2026): die Pfeile einer aufgehobenen Spur gehen auf die Nachbarspur derselben Richtung über
+// (aus «geradeaus» und «links-geradeaus» wird eine Spur «links-geradeaus»); eine Spur ohne Markierung bleibt ohne
+export function ohneAbbiegespuren(spuren: Teil[], n: number, zusammen?: Map<Teil, Markierung>): Teil[] {
   const xs = [...spuren]
   const abbiegen = (t: Teil) => { const p = pfeileVon(t.markierung); return t.art === 'Fahrspur' && p.length > 0 && !p.includes('geradeaus') }
+  const pfeile = (t: Teil) => pfeileVon(zusammen?.get(t) ?? t.markierung)
   for (let i = 0; i < n && xs.length > 1; i++) {
     let j = xs.findIndex(abbiegen)
     if (j < 0) j = xs.findIndex(t => t.art === 'Fahrspur')
     if (j < 0) break
-    xs.splice(j, 1)
+    const [weg] = xs.splice(j, 1)
+    const nachbar = xs[Math.min(j, xs.length - 1)]
+    if (zusammen && nachbar && pfeile(nachbar).length && pfeile(weg).length)
+      zusammen.set(nachbar, markierungAus([...pfeile(nachbar), ...pfeile(weg)]))
   }
   return xs
 }
+// Mit Mittelinsel (Hinweis des Nutzers 16.11.2026, Kirchenfeldstrasse): die Spuren der Planung bleiben (je Seite der Insel), sie bekommen
+// Richtung und Pfeile der Spuren von heute derselben Richtung, von der Mitte nach aussen; hat heute eine Richtung mehr Spuren als die
+// Planung, gehen deren Pfeile auf die äusserste Spur der Planung über (zwei Spuren «geradeaus» und «links-geradeaus» → eine Spur
+// «links-geradeaus»). Kern, Velostrasse und gemeinsame Fahrbahn bleiben ohne Pfeile
+function pfeileMitInsel(a: Aufteilung, a0: Aufteilung, spurWeg?: Eingaben['spurWeg']): Aufteilung {
+  const iI = a.teile.findIndex(t => t.art === 'Mittelinsel')
+  const zusammen = new Map<Teil, Markierung>()
+  const heute = a0.teile.filter(SPUR)
+  const hA = ohneAbbiegespuren(heute.filter(t => t.richtung !== 'B'), spurWeg?.A ?? 0, zusammen)
+  const hB = ohneAbbiegespuren(heute.filter(t => t.richtung === 'B').reverse(), spurWeg?.B ?? 0, zusammen)
+  const pA = a.teile.flatMap((t, i) => (i > iI && SPUR(t) ? [i] : []))
+  const pB = a.teile.flatMap((t, i) => (i < iI && SPUR(t) ? [i] : [])).reverse()
+  const teile = a.teile.map(t => ({ ...t }))
+  const setze = (p: number[], h: Teil[], r: 'A' | 'B') => {
+    if (!p.length || !h.length) return
+    p.forEach((i, k) => {
+      const quellen = k === p.length - 1 ? h.slice(k) : h[k] ? [h[k]] : []
+      const ps = quellen.flatMap(t => pfeileVon(zusammen.get(t) ?? t.markierung))
+      const ohne = quellen.some(t => !pfeileVon(zusammen.get(t) ?? t.markierung).length)
+      const { markierung: _m, ...rest } = teile[i]
+      teile[i] = { ...rest, richtung: r, ...(ps.length && !ohne ? { markierung: markierungAus(ps) } : {}) }
+    })
+  }
+  setze(pA, hA, 'A'); setze(pB, hB, 'B')
+  return { ...a, teile }
+}
 export function spurenUebertragen(a: Aufteilung, a0: Aufteilung, spurWeg?: Eingaben['spurWeg']): Aufteilung {
+  const nurInsel = (t: Teil) => sperrt(t) && t.art !== 'Mittelinsel'
+  if (a.teile.some(t => t.art === 'Mittelinsel') && !a.teile.some(nurInsel) && !a0.teile.some(nurInsel)) return pfeileMitInsel(a, a0, spurWeg)
   if (a.teile.some(sperrt) || a0.teile.some(sperrt)) return a
   const idx = a.teile.flatMap((t, i) => (SPUR(t) ? [i] : []))
   let heute = a0.teile.filter(SPUR)
+  const zusammen = new Map<Teil, Markierung>()
   if (spurWeg?.A || spurWeg?.B) {
     // Seite A: Richtung A oder ohne Richtung (Einbahn), in der Skizze von der Mitte nach aussen; Seite B: in der Skizze von aussen
     // zur Mitte, darum umgekehrt
-    const bleibt = new Set<Teil>([...ohneAbbiegespuren(heute.filter(t => t.richtung !== 'B'), spurWeg.A ?? 0),
-      ...ohneAbbiegespuren(heute.filter(t => t.richtung === 'B').reverse(), spurWeg.B ?? 0)])
+    const bleibt = new Set<Teil>([...ohneAbbiegespuren(heute.filter(t => t.richtung !== 'B'), spurWeg.A ?? 0, zusammen),
+      ...ohneAbbiegespuren(heute.filter(t => t.richtung === 'B').reverse(), spurWeg.B ?? 0, zusammen)])
     heute = heute.filter(t => bleibt.has(t))
   }
   if (!idx.length || !heute.length || idx[idx.length - 1] - idx[0] + 1 !== idx.length) return a
   const mitte = idx.reduce((x, i) => x + a.teile[i].breite, 0)
   const b = abrunden(mitte / heute.length)
-  const neu: Teil[] = heute.map(t => ({ art: t.art, breite: b, ...(t.richtung ? { richtung: t.richtung } : {}),
-    ...(t.markierung ? { markierung: t.markierung } : {}), ...(t.bild ? { bild: t.bild } : {}) }))
+  const neu: Teil[] = heute.map(t => { const m = zusammen.get(t) ?? t.markierung
+    return { art: t.art, breite: b, ...(t.richtung ? { richtung: t.richtung } : {}), ...(m ? { markierung: m } : {}), ...(t.bild ? { bild: t.bild } : {}) } })
   return { ...a, teile: [...a.teile.slice(0, idx[0]), ...neu, ...a.teile.slice(idx[idx.length - 1] + 1)] }
 }
 

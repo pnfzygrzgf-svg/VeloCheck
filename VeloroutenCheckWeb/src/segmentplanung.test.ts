@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { abdeckung, heuteJeSegment, minVon, segmentBerichtDaten, konzeptVon, planDatenVon, planungAllerSegmente, planungJeSegment, querschnittInRichtungA, segmentSection, spurenUebertragen,
   querschnittSummen, segmentQuerschnittAus, segmentBereiche, segmentAnStation,
-  vorschlagMitAbdeckung, zusatzText, type Konzept, type SegmentEingabe, type SegmentHandMitQuerschnitt, type SegmentQuerschnitt } from './segmentplanung'
+  vorschlagMitAbdeckung, zusatzText, ohneAbbiegespuren, type Konzept, type SegmentEingabe, type SegmentHandMitQuerschnitt, type SegmentQuerschnitt } from './segmentplanung'
 import { masseFuer } from './vorschlag'
 import { BREITEN_BASEL, BREITEN_ZUERICH, type Stadt } from './fuehrungsform'
 import { candToSection, type Section } from './strecke'
@@ -290,7 +290,7 @@ describe('Planung über einen ganzen Abschnitt (konzeptVon, abdeckung, planungJe
     const p = planungJeSegment(sec, K, seg, undefined, 'bern', undefined, false)
     expect([p.status, p.text, p.konzeptPasst, p.grund]).toEqual(['konzept', 'Konzept: Abbiegespur Seite A aufheben + Velostreifen beidseitig 2,50 m', true, undefined])
     const mitte = p.aufteilung!.teile.filter(t => t.art === 'Fahrspur')
-    expect(mitte.map(t => [t.breite, t.richtung, t.markierung])).toEqual([[4, 'B', 'geradeaus'], [4, 'A', 'geradeaus']])
+    expect(mitte.map(t => [t.breite, t.richtung, t.markierung])).toEqual([[4, 'B', 'geradeaus'], [4, 'A', 'links-geradeaus']])   // seit 16.11.2026: Pfeil der aufgehobenen Abbiegespur geht über
     expect(p.varianten[0]).toMatchObject({ text: p.text, abstand: 0, konzept: true })
     // zu schmal auch ohne Abbiegespur: Grund nennt die Spuren nicht mehr, aber den Versuch
     const eng: SegmentEingabe = { ...seg, a0: { ...seg.a0, fahrbahn: 10.5 } }
@@ -752,5 +752,41 @@ describe('Segment an einer Station (segmentBereiche, segmentAnStation)', () => {
   })
   it('Segment ohne Geometrie fällt weg', () => {
     expect(segmentBereiche(ab, [{ id: 9, punkte: [] }, segs[0]]).map(b => b.candId)).toEqual([31])
+  })
+})
+
+// Hinweis des Nutzers 16.11.2026: beim Spurabbau gehen die Pfeile der aufgehobenen Spur auf die verbleibende über
+describe('ohneAbbiegespuren: Pfeile zusammenführen', () => {
+  it('«geradeaus» und «links-geradeaus» → eine Spur «links-geradeaus»', () => {
+    const a = { art: 'Fahrspur' as const, breite: 3, richtung: 'A' as const, markierung: 'geradeaus' as const }
+    const b = { art: 'Fahrspur' as const, breite: 3, richtung: 'A' as const, markierung: 'links-geradeaus' as const }
+    const z = new Map()
+    const xs = ohneAbbiegespuren([a, b], 1, z)
+    expect(xs.length).toBe(1)
+    expect(z.get(xs[0])).toBe('links-geradeaus')
+  })
+  it('Abbiegespur «links» und Spur «geradeaus» → «links-geradeaus»; ohne Markierung bleibt ohne', () => {
+    const g = { art: 'Fahrspur' as const, breite: 3, markierung: 'geradeaus' as const }, l = { art: 'Fahrspur' as const, breite: 3, markierung: 'links' as const }
+    const z = new Map()
+    expect(z.get(ohneAbbiegespuren([g, l], 1, z)[0])).toBe('links-geradeaus')
+    const k = { art: 'Fahrspur' as const, breite: 3 }, z2 = new Map()
+    expect(z2.get(ohneAbbiegespuren([k, l], 1, z2)[0])).toBeUndefined()
+  })
+})
+
+// Hinweis des Nutzers 16.11.2026 (Kirchenfeldstrasse): mit Mittelinsel bekommen die Spuren der Planung Richtung und Pfeile von heute
+describe('spurenUebertragen mit Mittelinsel', () => {
+  const fs = (richtung: 'A' | 'B', markierung?: Teil['markierung']): Teil => ({ art: 'Fahrspur', breite: 3, richtung, ...(markierung ? { markierung } : {}) })
+  const a0: Aufteilung = { fahrbahn: 12, teile: [fs('B', 'geradeaus'), fs('A', 'geradeaus'), fs('A', 'links-geradeaus')] }
+  const plan: Aufteilung = { fahrbahn: 12, teile: [{ art: 'Velostreifen', breite: 2.5 }, { art: 'Fahrspur', breite: 3.5 }, { art: 'Mittelinsel', breite: 2 },
+    { art: 'Fahrspur', breite: 3.5 }, { art: 'Velostreifen', breite: 2.5 }] }
+  it('eine Spur je Richtung: die zwei Spuren A von heute gehen in eine «links-geradeaus» über', () => {
+    const r = spurenUebertragen(plan, a0, { A: 1 })
+    expect(r.teile.filter(t => t.art === 'Fahrspur').map(t => [t.richtung, t.markierung])).toEqual([['B', 'geradeaus'], ['A', 'links-geradeaus']])
+    expect(r.teile.map(t => t.breite)).toEqual(plan.teile.map(t => t.breite))
+  })
+  it('ohne aufgehobene Spur ebenso (die Planung hat weniger Spuren als heute)', () => {
+    const r = spurenUebertragen(plan, a0)
+    expect(r.teile.filter(t => t.art === 'Fahrspur').map(t => t.markierung)).toEqual(['geradeaus', 'links-geradeaus'])
   })
 })

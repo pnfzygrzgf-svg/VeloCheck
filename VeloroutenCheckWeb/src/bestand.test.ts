@@ -669,3 +669,22 @@ describe('parkfeldgruppen: Reihe mit Loch', () => {
     expect(g.map(x => [x.s0, x.s1, x.anzahl])).toEqual([[0, 20, 4]])
   })
 })
+
+// Hinweis des Nutzers 16.11.2026: Insel in einer Einmündung (Kirchenfeldstrasse / Thormannstrasse) lässt den Rand nicht ausbiegen
+describe('fahrbahnraender: Inselspitze in einer Einmündung', () => {
+  const r = (s0: number, q0: number, s1: number, q1: number): [number, number][] => [[s0, q0], [s1, q0], [s1, q1], [s0, q1], [s0, q0]]
+  // Fahrbahn s 0–100, q −5…5; Einmündung rechts s 38–52 bis q 20; darin eine Insel (Loch) s 43–47 ab q 5,5
+  const strasse = [{ art: 'Strasse_Weg', ringe: [[[0, -5], [100, -5], [100, 5], [52, 5], [52, 20], [38, 20], [38, 5], [0, 5], [0, -5]] as [number, number][], r(43, 5.5, 47, 10)] }]
+  it('der Rand läuft an der Inselspitze gerade weiter', () => {
+    const rd = fahrbahnraender(strasse as never, 100)
+    const bei = (s: number) => rd.find(x => x.s === s)!
+    expect(bei(45).rechts).toBeCloseTo(5, 1)
+    expect(bei(45).einmuendung?.rechts).toBe(true)
+    expect(bei(10).rechts).toBeCloseTo(5, 1)
+  })
+  it('eine kurze Bordstrecke in der Flucht (Ecke zwischen zwei Einfahrten) bleibt', () => {
+    const zwei = [{ art: 'Strasse_Weg', ringe: [[[0, -5], [100, -5], [100, 5], [52, 5], [52, 20], [47, 20], [47, 5], [43, 5], [43, 20], [38, 20], [38, 5], [0, 5], [0, -5]] as [number, number][]] }]
+    const rd = fahrbahnraender(zwei as never, 100)
+    expect(rd.find(x => x.s === 45)!.einmuendung?.rechts).toBeUndefined()
+  })
+})

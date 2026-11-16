@@ -163,6 +163,10 @@ export interface Rand { s: number; links: number | null; rechts: number | null; 
 // 15 m aussen vom Median −5, wird −5. Nach innen (Engstelle, Insel am Rand) wird nicht geglättet.
 const EINM_M = 1.0
 const EINM_UMKREIS_M = 20
+// Annahme (Hinweis des Nutzers 16.11.2026): Randstrecke in einer Einmündung bis zu dieser Länge, die mehr als INSEL_SPITZE_AUSSEN_M
+// ausserhalb der Linie zwischen den Bordstellen davor und danach liegt, ist eine Inselspitze
+const INSEL_SPITZE_MAX_M = 8
+const INSEL_SPITZE_AUSSEN_M = 0.2
 // Seit 13.11.2026 abends mit 1 m statt 5 m Abtastung (fahrbahnraender): die Schwellen bleiben (Umkreis ±20 m, 1 m nach aussen),
 // sie sind in Metern gerechnet und hängen nicht vom Schritt ab; der Umkreis wird über die sortierten Stationen als Fenster
 // geschoben (bei 600 Stationen sonst 360 000 Vergleiche je Seite). Eine Einmündung bis rund 20 m Breite bleibt unter der Hälfte
@@ -182,6 +186,26 @@ function randGlaetten(roh: Rand[], seite: 'links' | 'rechts'): { wert: (number |
     const m = um.length % 2 ? um[(um.length - 1) / 2] : (um[um.length / 2 - 1] + um[um.length / 2]) / 2
     return a - m <= EINM_M
   })
+  // Hinweis des Nutzers 16.11.2026 (Kirchenfeldstrasse / Thormannstrasse): eine kurze Randstrecke mitten in einer Einmündung (beidseits
+  // ohne Bord), die nach aussen versetzt liegt, ist die Spitze einer Insel in der Einmündung, nicht der Rand der Strasse; sie gilt als
+  // Einmündung (sonst bogen Linien und Velostreifen im Plan zur Inselspitze aus). Eine kurze Bordstrecke in der Flucht des Rands (Ecke
+  // zwischen zwei Einfahrten) bleibt
+  for (let i = 0; i < n; i++) {
+    if (!gueltig[i] || (i > 0 && gueltig[i - 1])) continue
+    let j = i; while (j + 1 < n && gueltig[j + 1]) j++
+    const a = i - 1, b = j + 1
+    if (a >= 0 && b < n && roh[j].s - roh[i].s <= INSEL_SPITZE_MAX_M) {
+      let ga = a; while (ga >= 0 && !gueltig[ga]) ga--
+      let gb = b; while (gb < n && !gueltig[gb]) gb++
+      if (ga >= 0 && gb < n) {
+        const aussen = (k: number) => abs[k]! - (abs[ga]! + ((abs[gb]! - abs[ga]!) * (roh[k].s - roh[ga].s)) / (roh[gb].s - roh[ga].s))
+        let mx = 0
+        for (let k = i; k <= j; k++) mx = Math.max(mx, aussen(k))
+        if (mx > INSEL_SPITZE_AUSSEN_M) for (let k = i; k <= j; k++) gueltig[k] = false
+      }
+    }
+    i = j
+  }
   const wert: (number | null)[] = roh.map(r => r[seite]), einm = gueltig.map(g => !g)
   if (!gueltig.some(Boolean)) return { wert, einm: einm.map(() => false) }   // gar kein Bord: nichts erfinden
   for (let i = 0; i < n; i++) {
