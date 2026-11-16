@@ -109,9 +109,10 @@ describe('S1 Laubeggstrasse FGS 275422258, echter Ausschnitt der Browserprüfung
     const nahe = (p: P | null, q: P) => { expect(p).toBeTruthy(); expect(dist(p!, q)).toBeLessThan(0.01) }
     nahe(r.von, [2602252.40, 1199501.62]); nahe(r.bis, [2602241.86, 1199505.69])               // Seite A
     nahe(l.von, [2602239.80, 1199496.02]); nahe(l.bis, [2602229.20, 1199500.11])               // Seite B
-    // seit Nachtrag C (C4) Richtung und Versatz gegen die Achse gemessen (vorher gegen die Gerade des anderen Bords: 2,4° / 0,25 m und 0,0° / 0,00 m)
-    expect(r.grund).toBe('Bordflucht über die Öffnung 11,3 m (Richtung 2,2°, Versatz 0,24 m)')
-    expect(l.grund).toBe('Bordflucht über die Öffnung 11,4 m (Richtung 0,2°, Versatz 0,02 m)')
+    // seit der Codeprüfung 16.11.2026 (FB4, Kartenbaustein) zuerst gegen die Gerade des anderen Bords (wie vor Nachtrag C); gegen die Achse
+    // (C4) nur noch, wo das nicht reicht
+    expect(r.grund).toBe('Bordflucht über die Öffnung 11,3 m (Richtung 2,4°, Versatz 0,25 m)')
+    expect(l.grund).toBe('Bordflucht über die Öffnung 11,4 m (Richtung 0,0°, Versatz 0,00 m)')
     // Herkunft je Streifenende: schnittBord (gemessener Rand) überbrückt genau diese Öffnung
     for (const [seite, a] of [['rechts', r], ['links', l]] as const)
       expect(schnittBord(m, seite, 'rand').ueberbrueckt.filter(x => dist(x.von, a.von!) < 0.01).map(x => x.grund)).toEqual([a.grund])
