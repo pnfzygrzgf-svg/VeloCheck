@@ -2375,7 +2375,7 @@ export default function App() {
     if (!ids.length || ids.every(id => segmentAv.has(id))) return
     const achsen = avAchsen(s, true)
     if (achsen.length !== ids.length) return
-    const werte = segmentWerteAlle(achsen, flaechen, bordkanten(flaechen))
+    const werte = segmentWerteAlle(achsen, flaechen, bordkanten(flaechen), undefined, osmFuer(s))
     const neu = ids.map((id, i) => [id, werte[i]] as [number, SegmentAv])
     setSegmentAv(prev => { const m = new Map(prev); for (const [id, w] of neu) if (!m.has(id)) m.set(id, w); return m })
   }
@@ -2385,7 +2385,7 @@ export default function App() {
     const ids = s.candIds ?? [], achsen = avAchsen(s, true)
     if (!ids.length || achsen.length !== ids.length) return null
     const candById = new Map(candsRef.current.map(c => [c.id, c]))
-    const werte = segmentWerteAlle(achsen, flaechen, kanten)
+    const werte = segmentWerteAlle(achsen, flaechen, kanten, undefined, osmFuer(s))
     return inselDesAbschnitts(ids.map((id, i) => inselMitHand(werte[i].insel, candById.get(id)?.hand?.insel, s.fahrbahnbreite)))
   }
   // Lichtsignale je Segment (OSM, ladeLichtsignale): Zahl der Anlagenpunkte bis 15 m neben dem Segment, davon Fussgänger-LSA
@@ -2411,6 +2411,23 @@ export default function App() {
     setEbenen(prev => { const alt = (prev.bestand ?? []).filter(o => !neu.some(n => n.id === o.id)); return ebenenMischen(prev, { bestand: [...alt, ...neu] }) })
     return osm
   }
+  // Codeprüfung 16.11.2026 (FB10, Entscheid Nutzer «Messung wartet auf OSM»): die AV-Messung rechnet mit denselben OSM-Abzweigungen wie
+  // der Plan. Der OSM-Bestand des Abschnitts wird darum vor der Messung geladen (laufende Abfragen je Abschnitt geteilt); ohne Antwort
+  // misst sie ohne Abzweigungen. osmFuer: der geladene Bestand für die Messung (null, solange keiner da ist)
+  const osmLaufend = useRef(new Map<string, Promise<BestandOsm | null>>())
+  const osmFuer = (s: Section): BestandOsm | null => bestandOsmRef.current.get((s.candIds ?? []).join(',')) ?? null
+  const osmVorMessung = (s: Section): Promise<BestandOsm | null> => {
+    const key = (s.candIds ?? []).join(',')
+    const da = bestandOsmRef.current.get(key)
+    if (da) return Promise.resolve(da)
+    let pr = osmLaufend.current.get(key)
+    if (!pr) {
+      const geom = (s.candIds ?? []).flatMap(id => candsRef.current.find(c => c.id === id)?.geom ?? [])
+      pr = ladeBestandOsm(geom).then(roh => (roh ? bestandOsmUebernehmen(s, roh) : null), () => null).finally(() => osmLaufend.current.delete(key))
+      osmLaufend.current.set(key, pr)
+    }
+    return pr
+  }
   const avFuerAbschnitt = async (s: Section): Promise<{ achsen: P[][]; flaechen: AvFlaeche[] }> => {
     const generation=datenGeneration()
     const achsen = avAchsen(s)
@@ -2435,6 +2452,8 @@ export default function App() {
         if (!gesehen.has(sig)) { gesehen.add(sig); flaechen.push(f) }
       }
     }
+    if(generation!==datenGeneration())return {achsen,flaechen}
+    await osmVorMessung(s)   // FB10: Messung mit den OSM-Abzweigungen
     if(generation!==datenGeneration())return {achsen,flaechen}
     avCacheRef.current.set(schluessel, flaechen)
     segmentAvNachfuehren(s, flaechen)
@@ -2473,7 +2492,7 @@ export default function App() {
       // Haltestelleninsel: die Fahrbahn misst nur bis zur Insel, wie beim automatischen Nachladen.
       const hsi = hatHaltestelle(s) ? await haltestelleninselMitOsm(s, avAchsen(s, true), flaechen, bordkanten(flaechen)) : null
       if(generation!==datenGeneration())return
-      const ermittlung = avBreiteErmitteln(avAchsen(s, true), flaechen, hsi, inselAbschnitt(s, flaechen)), r = ermittlung.messung, insel = ermittlung.insel
+      const ermittlung = avBreiteErmitteln(avAchsen(s, true), flaechen, hsi, inselAbschnitt(s, flaechen), osmFuer(s)), r = ermittlung.messung, insel = ermittlung.insel
       const inzwischenEigen = (x: Section) => ['manuell','gemessen','bestaetigt'].includes(x.quelle.fahrbahnbreite ?? '') &&
         (x.quelle.fahrbahnbreite !== s.quelle.fahrbahnbreite || !Object.is(x.fahrbahnbreite,s.fahrbahnbreite))
       if (hsi && ziel === 'abschnitt') {
@@ -2597,7 +2616,7 @@ export default function App() {
       const parkRoh = await parkFuerAbschnitt(s).catch(() => [] as ParkFlaeche[])
       // Parkfelder mit ihrer Lage am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): Seite, «in der Fahrbahn» bzw. auf Trottoirniveau und
       // Parkregel über die Bordpunkte (parkAmBord.ts); der Plan zeichnet die Parkierung ab der äusseren Feldkante
-      const parkBord = parkFelderAmBord(parkRoh, messungAbschnitt(achsen, avRoh), parkRegelStadt(cfgFuer(s).parkierung))
+      const parkBord = parkFelderAmBord(parkRoh, messungAbschnitt(achsen, avRoh, osmFuer(s)), parkRegelStadt(cfgFuer(s).parkierung))
       const park = flaechenAbwickeln(parkBord, f => (f.zweirad ? 'zweirad' : f.verbot ? 'parkverbot' : 'park'), ab)
       setBestandDaten(prev => new Map(prev).set(secId, { schluessel, ab, flaechen, bordFlaechen, park, raender, osm: null }))
       let osm = bestandOsmRef.current.get(schluessel)
@@ -2666,7 +2685,7 @@ export default function App() {
       const achsen = avAchsen(s, true), kanten = bordkanten(flaechen)
       // Parkfelder am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4, parkAmBord.ts): Seite, Lage (Fahrbahn, Trottoirniveau, ausserhalb) und
       // Parkregel über die Bordpunkte der Messquerschnitte statt quer zur OSM-Achse; ohne Bord bleiben die Felder ohne Angabe (wie bisher)
-      const parkBord = parkFelderAmBord(park ?? [], messungAbschnitt(achsen, flaechen), parkRegelStadt(cfgFuer(s).parkierung))
+      const parkBord = parkFelderAmBord(park ?? [], messungAbschnitt(achsen, flaechen, osmFuer(s)), parkRegelStadt(cfgFuer(s).parkierung))
       // Autoparkierung (für Trottoirniveau, Tiefe, versetzt) getrennt von den Velo- und Motorradfeldern (Platzbedarf, seit 23.10.2026)
       const auto = parkBord.filter(f => !f.zweirad)
       const zweirad = zweiradJeSeite(achsen, flaechen, parkBord)
@@ -2675,13 +2694,13 @@ export default function App() {
       // Werte ohne Parkfelder aus segmentAvNachfuehren
       { const idsP = s.candIds ?? [], achsenP = avAchsen(s, true)
         if (idsP.length && achsenP.length === idsP.length) {
-          const werteP = segmentWerteAlle(achsenP, flaechen, kanten, auto)
+          const werteP = segmentWerteAlle(achsenP, flaechen, kanten, auto, osmFuer(s))
           setSegmentAv(prev => { const m = new Map(prev); idsP.forEach((id, i) => m.set(id, werteP[i])); return m })
         } }
       const tiefe = parkierungTiefe(achsen, auto)                 // Tiefe und Anordnung der Parkierung je Seite
       // Trottoir mit Parkierung darauf darf um die Parktiefe breiter sein als die Grenze für Plätze (Neubrückstrasse)
       // seit 13.11.2026 (Plan AV-Geometrie A3) am AV-Bord senkrecht nach aussen, ohne Bord wie bisher quer zur OSM-Achse
-      const tr = trottoirbreitenAv(achsen, flaechen, kanten, { links: pt.links ? (tiefe.links?.tiefe ?? 2) + 0.5 : 0, rechts: pt.rechts ? (tiefe.rechts?.tiefe ?? 2) + 0.5 : 0 })
+      const tr = trottoirbreitenAv(achsen, flaechen, kanten, { links: pt.links ? (tiefe.links?.tiefe ?? 2) + 0.5 : 0, rechts: pt.rechts ? (tiefe.rechts?.tiefe ?? 2) + 0.5 : 0 }, osmFuer(s))
       const versetzt = parkierungVersetzt(achsen, auto, tiefe)          // Parkierung abwechselnd A und B
       const insel = inselAbschnitt(s, flaechen, kanten)                // Mittelinsel (kurze Insel, auch Schutzinsel), je Segment mit Handwerten
       // Haltestelleninsel (Wartebereich mit Veloumfahrung bzw. Fahrspur dahinter), nur mit Haltestelle im Abschnitt
@@ -2689,7 +2708,7 @@ export default function App() {
       // lange Insel ohne Haltestelle: Mittelstreifen, trennt zwei Fahrbahnteile (nur Hinweis)
       const streifen = hsi ? null : mittelstreifen(achsen, flaechen, kanten)
       // seit 13.11.2026 (Plan AV-Geometrie A3): Median der Messquerschnitte am AV-Bord, ohne Bord wie bisher quer zur OSM-Achse
-      const fbAv = fahrbahnbreiteAv(achsen, flaechen, kanten)
+      const fbAv = fahrbahnbreiteAv(achsen, flaechen, kanten, osmFuer(s))
       const fb = Number.isFinite(s.fahrbahnbreite) ? null : fbAv
       const netz = await netzLaden
       setSections(prev => prev.map(x => {
@@ -3736,8 +3755,14 @@ export default function App() {
       const offen = mitAchse.filter(s => !bestandOsmRef.current.has(s.candIds!.join(',')))
       if (offen.length) {
         const segs = offen.flatMap(s => (s.candIds ?? []).map(id => candsRef.current.find(c => c.id === id)).filter((c): c is Cand => !!c))
-        ladeBestandOsm(segs.flatMap(c => c.geom)).then(roh => { for (const s of offen) bestandOsmUebernehmen(s, roh) })
-          .catch(() => { nachgeladenRef.current.delete(`bestand|${alle}`) })
+        // FB10: die laufende Abfrage je Abschnitt merken (osmVorMessung wartet auf sie statt doppelt zu fragen)
+        const alleP = ladeBestandOsm(segs.flatMap(c => c.geom))
+        for (const s of offen) {
+          const key = s.candIds!.join(',')
+          if (!osmLaufend.current.has(key)) osmLaufend.current.set(key,
+            alleP.then(roh => bestandOsmUebernehmen(s, roh), () => null).finally(() => osmLaufend.current.delete(key)))
+        }
+        alleP.catch(() => { nachgeladenRef.current.delete(`bestand|${alle}`) })
       }
     }
     // Lichtsignale (OSM) für die übernommenen Segmente, EINE Abfrage; jeder Punkt zum nächsten Segment (bis 15 m)
@@ -3770,7 +3795,7 @@ export default function App() {
             if(s.quelle.fahrbahnbreite==='av'||s.trottoirQuelle==='av'){
               const hsi=hatHaltestelle(s) ? await haltestelleninselMitOsm(s,avAchsen(s,true),av.flaechen,bordkanten(av.flaechen)) : null
               if(generation!==datenGeneration())break
-              const fb=avBreiteErmitteln(avAchsen(s,true),av.flaechen,hsi,inselAbschnitt(s,av.flaechen)),tr=s.trottoirQuelle==='av'?trottoirbreitenAv(avAchsen(s,true),av.flaechen,bordkanten(av.flaechen)):null
+              const fb=avBreiteErmitteln(avAchsen(s,true),av.flaechen,hsi,inselAbschnitt(s,av.flaechen),osmFuer(s)),tr=s.trottoirQuelle==='av'?trottoirbreitenAv(avAchsen(s,true),av.flaechen,bordkanten(av.flaechen),{},osmFuer(s)):null
               setSections(prev=>prev.map(x=>x.id!==s.id?x:{...avNachladenUebernehmen(x,fb,city,velostrasseNachfuehren),
                 ...(tr&&x.trottoirQuelle==='av'?{trottoir:{...x.trottoir,a:tr.rechts??NaN,b:tr.links??NaN}}:{})
               }))

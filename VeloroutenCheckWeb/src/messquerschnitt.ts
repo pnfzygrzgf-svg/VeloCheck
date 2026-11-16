@@ -30,6 +30,8 @@
 // OSM-Achse (breitenmessung.ts, Rückfall «aus OSM geschätzt»).
 import type { AvFlaeche } from './av'
 import { abwicklung, type Abwicklung } from './bestand'
+import { abzweigungenVon } from './planBord'
+import type { BestandOsm } from './bestandOsm'
 import { bordkanten, fahrbahnbreite, QUER_SCHRITT_M, trottoirbreiten, trottoirbreitenAusStrahlen, type Fahrbahnbreite, type InselBordBezug, type Kante,
   type Trottoirbreiten, type TrottoirStrahl } from './breitenmessung'
 import { bordmodell, BAND_M, EINM_WINKEL_GRAD, NEBEN_M, RICHTUNG_SEHNE_M, type AbweichungArt, type AvFlaecheLv, type Bordmodell, type Seite,
@@ -213,20 +215,26 @@ export function messGrundlage(m: Bordmodell, schritt = MESS_SCHRITT_M): Pick<Mes
 // Gemerkt je Flächenliste (dieselbe aus dem AV-Zwischenspeicher der App) und Achse: Segmentwerte, Abschnittsbreite, Trottoir und Insel
 // rechnen dasselbe Bordmodell; für 600 m braucht es einige Dutzend Millisekunden
 const GEMERKT = new WeakMap<readonly AvFlaecheLv[], Map<string, Messung | null>>()
+/** OSM-Bestand des Abschnitts, soweit die Messung ihn braucht (Knoten mit Armen, Zufahrten; bestandOsm.BestandOsm) */
+export type MessOsm = Pick<BestandOsm, 'knoten'> & { zufahrten?: BestandOsm['zufahrten'] }
 /**
  * Messung eines Abschnitts aus seinen Achsen (in Richtung der Seite A, wie App.avAchsen(s, true); Achse zusammenhängend über
  * bestand.abwicklung) und den AV-Flächen in LV95; null ohne Strassenfläche oder ohne Achse.
  */
-export function messungAbschnitt(achsen: P[][], flaechen: readonly AvFlaecheLv[]): Messung | null {
+export function messungAbschnitt(achsen: P[][], flaechen: readonly AvFlaecheLv[], osm: MessOsm | null = null): Messung | null {
   if (!achsen.length || !flaechen.some(f => f.art === 'Strasse_Weg')) return null
   const ab = abwicklung(achsen)
   if (ab.achse.length < 2 || !(ab.laenge > 0)) return null
-  const schluessel = ab.achse.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';')
+  // Codeprüfung 16.11.2026 (FB10): dieselben OSM-Abzweigungen wie der Plan (planBord.abzweigungenVon), damit die Seiteninsel (C1) auch in
+  // der Messung wirkt; die App lädt den OSM-Bestand vor der Messung (App.osmVorMessung)
+  const abzweigungen = osm ? abzweigungenVon(osm.knoten, ab, osm.zufahrten ?? []) : []
+  const schluessel = ab.achse.map(p => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join(';') + '|' +
+    abzweigungen.map(z => `${z.p[0].toFixed(2)},${z.p[1].toFixed(2)}>${z.arm ? `${z.arm[0].toFixed(2)},${z.arm[1].toFixed(2)}` : ''}${z.nurInsel ? 'i' : ''}${z.zufahrt ? 'z' : ''}`).join(';')
   let je = GEMERKT.get(flaechen)
   if (!je) { je = new Map(); GEMERKT.set(flaechen, je) }
   if (je.has(schluessel)) return je.get(schluessel)!
   // Querschnitte des Bordmodells selbst braucht es nicht (ein Schritt über die ganze Länge rechnet nur die Enden)
-  const modell = bordmodell({ flaechen, achse: ab.achse, schrittM: Math.max(1, ab.laenge) })
+  const modell = bordmodell({ flaechen, achse: ab.achse, schrittM: Math.max(1, ab.laenge), abzweigungen })
   const x: Messung = { ab, modell, ...messGrundlage(modell) }
   if (je.size >= 8) je.clear()
   je.set(schluessel, x)
@@ -252,8 +260,8 @@ export function fahrbahnAusQuerschnitten(qs: readonly MessQuerschnitt[], minN = 
 }
 
 /** Fahrbahnbreite eines Abschnitts: am Bord (messung 'bord'), sonst wie bisher quer zur OSM-Achse (messung 'osm') */
-export function fahrbahnbreiteAv(achsen: P[][], flaechen: AvFlaeche[], kanten?: Kante[]): Fahrbahnbreite | null {
-  const m = messungAbschnitt(achsen, flaechen)
+export function fahrbahnbreiteAv(achsen: P[][], flaechen: AvFlaeche[], kanten?: Kante[], osm: MessOsm | null = null): Fahrbahnbreite | null {
+  const m = messungAbschnitt(achsen, flaechen, osm)
   const fb = m ? fahrbahnAusQuerschnitten(m.qs) : null
   if (fb) return fb
   const alt = fahrbahnbreite(achsen, flaechen, kanten ?? bordkanten(flaechen))
@@ -267,8 +275,9 @@ export function trottoirStrahlen(qs: readonly MessQuerschnitt[], raster = QUER_S
   return qs.filter(q => Math.abs(q.s / raster - Math.round(q.s / raster)) < 1e-6).map(q => ({ links: je(q.links), rechts: je(q.rechts) }))
 }
 /** Trottoirbreiten eines Abschnitts: am Bord, wenn die Fahrbahn dort misst; sonst wie bisher quer zur OSM-Achse */
-export function trottoirbreitenAv(achsen: P[][], flaechen: AvFlaeche[], kanten?: Kante[], zuschlag: { links?: number; rechts?: number } = {}): Trottoirbreiten {
-  const m = messungAbschnitt(achsen, flaechen)
+export function trottoirbreitenAv(achsen: P[][], flaechen: AvFlaeche[], kanten?: Kante[], zuschlag: { links?: number; rechts?: number } = {},
+  osm: MessOsm | null = null): Trottoirbreiten {
+  const m = messungAbschnitt(achsen, flaechen, osm)
   if (m && fahrbahnAusQuerschnitten(m.qs)) return trottoirbreitenAusStrahlen(trottoirStrahlen(m.qs), flaechen, zuschlag)
   return trottoirbreiten(achsen, flaechen, kanten ?? bordkanten(flaechen), zuschlag)
 }

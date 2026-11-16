@@ -13,7 +13,7 @@ import type { AvFlaeche } from './av'
 import type { P } from './lv95'
 import { bordkanten, fahrbahnbreite, mittelinselnAlle, parkierungAufTrottoir, parkierungTiefe, trottoirbreiten, trottoirbreitenAusStrahlen, type Kante,
   type Mittelinsel, type ParkTiefe } from './breitenmessung'
-import { fahrbahnAusQuerschnitten, inselBordBezug, messungAbschnitt, trottoirStrahlen, type MessQuerschnitt } from './messquerschnitt'
+import { fahrbahnAusQuerschnitten, inselBordBezug, messungAbschnitt, trottoirStrahlen, type MessOsm, type MessQuerschnitt } from './messquerschnitt'
 
 // Freie Breite neben einer Insel je Seite A/B [m] und Zahl der gemessenen Querschnitte (seit 14.11.2026; breitenmessung.InselFrei)
 export interface InselFreiAB { a: number; b: number; n: number }
@@ -61,7 +61,7 @@ export interface SegmentAv {
 // Parkierung einer Seite auf der Trottoirfläche liegt (parkA/B), und das Trottoir dort mit dem Zuschlag der Parktiefe gemessen
 // wie für den Abschnitt (Neubrückstrasse). Ohne park bleiben parkA/B offen (Abschnittswert).
 export function segmentWerteAlle(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen),
-  park?: Parameters<typeof parkierungTiefe>[1]): SegmentAv[] {
+  park?: Parameters<typeof parkierungTiefe>[1], osm: MessOsm | null = null): SegmentAv[] {
   // zusammenhängende Achse und die Stationierung (Lage entlang der Strecke) der Segmentgrenzen
   const gesamt: P[] = [], grenzen: number[] = [0]
   let st = 0
@@ -75,7 +75,7 @@ export function segmentWerteAlle(achsen: P[][], flaechen: AvFlaeche[], kanten: K
     grenzen.push(st)
   }
   // Messung am Bord für den ganzen Abschnitt (seit 13.11.2026, A3); die Inseln messen ihre freie Breite bis zum gemessenen Bord
-  const mess = messungAbschnitt(achsen, flaechen)
+  const mess = messungAbschnitt(achsen, flaechen, osm)
   const inseln = gesamt.length >= 2 ? mittelinselnAlle([gesamt], flaechen, kanten, mess ? inselBordBezug(mess) : undefined) : []
   // Lage je Segment an der Achse der Messung (Stationen der Abwicklung, unabhängig von der Reihenfolge der Segmente)
   const bereichMess = (l: P[]): [number, number] | null => {
