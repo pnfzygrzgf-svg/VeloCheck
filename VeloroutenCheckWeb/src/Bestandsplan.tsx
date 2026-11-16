@@ -809,9 +809,38 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
   const bmSeiten = (s0: number, s1: number): Record<PlanSeite, boolean> => ({
     A: !!pb?.hat.A && pb.anteil('A', s0, s1) >= FUEHRUNG_MIN_ANTEIL, B: !!pb?.hat.B && pb.anteil('B', s0, s1) >= FUEHRUNG_MIN_ANTEIL })
   // Ränder an s für die Lage der Elemente: je Seite mit Führungslinie die Kante im Abstand von ihr (Funktion), sonst der Bord wie bisher
+  // Hinweis des Nutzers 16.11.2026 (Kirchenfeldstrasse): eine Lücke der Führungslinie («Rand unbekannt», etwa die ersten Meter nach einer
+  // Einmündung) wird überbrückt, wenn die Führungslinie davor und danach in derselben Flucht liegt (höchstens BRUECKE_VERSATZ_M); die
+  // Kante dann linear zwischen beiden. Ist der Bord danach versetzt, bleibt die Lücke in den Markierungen (Nachtrag B, BK3)
+  const BRUECKE_SUCHE_M = 40, BRUECKE_SCHRITT_M = 0.5, BRUECKE_VERSATZ_M = 0.3
+  const brueckeMemo = new Map<string, { sa: number; sb: number } | null>()
+  const bruecke = (X: PlanSeite, s: number): { sa: number; sb: number } | null => {
+    const key = `${X}${Math.round(s * 10)}`
+    if (brueckeMemo.has(key)) return brueckeMemo.get(key)!
+    let sa: number | null = null, sb: number | null = null
+    for (let d = BRUECKE_SCHRITT_M; d <= BRUECKE_SUCHE_M && (sa == null || sb == null); d += BRUECKE_SCHRITT_M) {
+      if (sa == null && s - d >= 0 && pb!.kante(X, s - d, 0) != null) sa = s - d
+      if (sb == null && s + d <= ab.laenge && pb!.kante(X, s + d, 0) != null) sb = s + d
+    }
+    // am Anfang bzw. Ende des Abschnitts (dort endet die Suche, nicht die Führungslinie): gerade weiter mit der einen Seite
+    if (sa == null && sb != null && sb - s <= BRUECKE_SUCHE_M && s - BRUECKE_SUCHE_M < 0) sa = sb
+    if (sb == null && sa != null && s + BRUECKE_SUCHE_M > ab.laenge) sb = sa
+    const qa = sa != null ? pb!.kante(X, sa, 0) : null, qb = sb != null ? pb!.kante(X, sb, 0) : null
+    const r = sa != null && sb != null && qa != null && qb != null && Math.abs(qb - qa) <= BRUECKE_VERSATZ_M ? { sa, sb } : null
+    brueckeMemo.set(key, r)
+    return r
+  }
+  const kanteMitBruecke = (X: PlanSeite, s: number, c: number): number | null => {
+    const k = pb!.kante(X, s, c)
+    if (k != null) return k
+    const r = bruecke(X, s)
+    if (!r) return null
+    const qa = pb!.kante(X, r.sa, c), qb = pb!.kante(X, r.sb, c)
+    return qa == null || qb == null ? null : r.sb === r.sa ? qa : qa + ((qb - qa) * (s - r.sa)) / (r.sb - r.sa)
+  }
   const randLagen = (s: number, breiteFb: number, bm: Record<PlanSeite, boolean>): [RandLage, RandLage] => {
     const alt = bm.A && bm.B ? null : borde(s, breiteFb)
-    return [bm.B ? (c: number) => pb!.kante('B', s, c) : alt![0], bm.A ? (c: number) => pb!.kante('A', s, c) : alt![1]]
+    return [bm.B ? (c: number) => kanteMitBruecke('B', s, c) : alt![0], bm.A ? (c: number) => kanteMitBruecke('A', s, c) : alt![1]]
   }
   // Parkfelder am AV-Bord in der Fahrbahn (seit 14.11.2026, Plan AV-Geometrie A4): ihre äussere Kante je Seite (parkAussenKante), einmal
   // mit den bleibenden Feldern (Plan; im Plan der Planung fehlen die aufgehobenen schon, im Änderungsplan ohne parkWeg) und einmal mit
