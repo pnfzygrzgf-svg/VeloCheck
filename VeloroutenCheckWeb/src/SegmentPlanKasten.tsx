@@ -234,7 +234,9 @@ function SegmentEinzelheiten({ p, seg, a, city, rt, breiten, massstabCm, rA, rB,
 }) {
   const plan = p.aufteilung
   // Tempo des Konzepts (Tempo 30 aus dem Vorschlag) gilt für Lichtraum, Trottoir und Kernfahrbahn im Segment
-  const sp = a.tempo != null ? { ...seg.sec, speed: a.tempo } : seg.sec
+  // Codeprüfung 16.11.2026 (VC31): das Tempo der Planung des Segments (eine Abweichung kann Tempo 30 haben), sonst das des Konzepts
+  const tempoPlan = plan ? plan.tempo : a.tempo
+  const sp = tempoPlan != null ? { ...seg.sec, speed: tempoPlan } : seg.sec
   const L = plan?.teile ?? []
   // VC8: das Netz der Planung des Abschnitts wie im Bericht (Bericht.tsx, ElementeTabelle je Segment)
   const umfeld = umfeldVon(sp, L, a.fussnetz ?? plan?.fussnetz, city)

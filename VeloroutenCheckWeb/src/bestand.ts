@@ -349,14 +349,19 @@ export function parkfeldgruppen(park: PlanFlaeche[], seite: 'A' | 'B', maxLuecke
   const felder: { s0: number; s1: number; art: ParkArt; anzahl?: number }[] = []
   for (const f of park) {
     if (!PARK_ARTEN.includes(f.art as ParkArt)) continue
-    for (const r of f.ringe) {
+    // Codeprüfung 16.11.2026 (VC49): die Anzahl der Reihe (Bern) gilt einmal je Fläche; ein Loch (Ring innerhalb des ersten) ist kein Feld
+    const kasten = (r: [number, number][]) => [Math.min(...r.map(p => p[0])), Math.min(...r.map(p => p[1])), Math.max(...r.map(p => p[0])), Math.max(...r.map(p => p[1]))]
+    const k0 = f.ringe[0]?.length ? kasten(f.ringe[0] as [number, number][]) : null
+    f.ringe.forEach((r, k) => {
       // geschlossener Ring: den Schlusspunkt nicht doppelt zählen
       const pts = r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? r.slice(0, -1) : r
-      if (!pts.length) continue
+      if (!pts.length) return
+      if (k > 0 && k0) { const b = kasten(pts as [number, number][]); if (b[0] >= k0[0] && b[1] >= k0[1] && b[2] <= k0[2] && b[3] <= k0[3]) return }
       const qm = pts.reduce((a, p) => a + p[1], 0) / pts.length
-      if ((f.amBord ? f.amBord.seite : qm > 0 ? 'A' : 'B') !== seite) continue
-      felder.push({ s0: Math.min(...pts.map(p => p[0])), s1: Math.max(...pts.map(p => p[0])), art: f.art as ParkArt, ...(f.anzahl != null ? { anzahl: f.anzahl } : {}) })
-    }
+      if ((f.amBord ? f.amBord.seite : qm > 0 ? 'A' : 'B') !== seite) return
+      felder.push({ s0: Math.min(...pts.map(p => p[0])), s1: Math.max(...pts.map(p => p[0])), art: f.art as ParkArt,
+        ...(f.anzahl != null ? { anzahl: k === 0 ? f.anzahl : 0 } : {}) })
+    })
   }
   const aus: ParkGruppe[] = []
   for (const art of PARK_ARTEN) {

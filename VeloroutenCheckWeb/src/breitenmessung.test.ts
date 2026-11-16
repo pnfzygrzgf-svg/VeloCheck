@@ -39,7 +39,7 @@ describe('bordkanten — Kanten der Strassenflächen, hinter denen keine Strasse
     expect(kanten).toContain(k({ a: [50, 0], b: [100, 0] }))
   })
   it('die Fläche des Trottoirs selbst liefert keine Kanten', () =>
-    expect(kanten.every(x => !x.includes('11.0')))
+    expect(kanten.every(x => !x.includes('11.0'))).toBe(true)   // VC43: ohne Matcher prüfte der Test nichts
   )
   it('das Loch einer Verkehrsinsel zählt als Bord', () => {
     const mitInsel = strasse([rechteck(0, 0, 50, 8), rechteck(20, 3, 30, 5)])

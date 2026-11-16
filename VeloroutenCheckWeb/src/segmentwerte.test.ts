@@ -20,13 +20,20 @@ describe('AV-Werte je Segment (segmentwerte.ts)', () => {
     expect(s1.insel).toBeNull()
     expect(s2.insel).toEqual({ breite: 2, laenge: 8, fahrbahn: 10, anzahl: 1 })
   })
-  it('Insel an der Stossstelle zweier Segmente wird gefunden und dem näheren Segment zugeordnet (segmentWerteAlle)', () => {
+  it('Insel an der Stossstelle zweier Segmente wird gefunden und zählt für beide Segmente (grenze; segmentWerteAlle)', () => {
     const stoss = rechteck(197, 4, 205, 6)   // 8 m lang, über die Grenze bei E 200 (Schwerpunkt knapp dahinter)
     const av2: AvFlaeche[] = [{ art: 'Strasse_Weg', ringe: [rechteck(0, 0, 300, 10), stoss, insel] }, { art: 'Verkehrsinsel', ringe: [stoss] }, { art: 'Verkehrsinsel', ringe: [insel] }]
     expect(segmentWerte([[0, 5], [200, 5]], av2).insel).toBeNull()   // erstes Segment allein: hinter seinem Ende, fällt weg
     const alle = segmentWerteAlle([[[0, 5], [200, 5]], [[200, 5], [300, 5]]], av2)
     expect(alle[0].insel).toEqual({ breite: 2, laenge: 8, fahrbahn: 10, anzahl: 1, grenze: true })   // reicht 3 m ins erste Segment
     expect(alle[1].insel).toEqual({ breite: 2, laenge: 8, fahrbahn: 10, anzahl: 2, grenze: true })   // die Grenz-Insel (gleich lang, zuerst) und die bei E 250
+  })
+  it('VC3/VC44: Einbahn gegen die Streckenrichtung (Segmente einzeln gedreht, Reihenfolge der Strecke): dieselben Werte je Segment', () => {
+    const stoss = rechteck(197, 4, 205, 6)
+    const av2: AvFlaeche[] = [{ art: 'Strasse_Weg', ringe: [rechteck(0, 0, 300, 10), stoss, insel] }, { art: 'Verkehrsinsel', ringe: [stoss] }, { art: 'Verkehrsinsel', ringe: [insel] }]
+    const vor = segmentWerteAlle([[[0, 5], [200, 5]], [[200, 5], [300, 5]]], av2)
+    const gegen = segmentWerteAlle([[[200, 5], [0, 5]], [[300, 5], [200, 5]]], av2)
+    expect(gegen.map(w => [w.insel?.laenge, w.insel?.anzahl])).toEqual(vor.map(w => [w.insel?.laenge, w.insel?.anzahl]))
   })
   it('zu kurzes Segment: keine Fahrbahnbreite', () => {
     expect(segmentWerte([[100, 5], [110, 5]], av).fahrbahn).toBeUndefined()

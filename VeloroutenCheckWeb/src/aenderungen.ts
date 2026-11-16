@@ -14,7 +14,8 @@ export type AenderungStatus = 'gleich' | 'neu' | 'entfernt' | 'breite'
 // index: Lage des Teils in seiner Liste (Planung bzw. heute bei entfernt)
 export interface Aenderung { teil: Teil; status: AenderungStatus; alt?: Teil; seite: 'A' | 'B' | 'M'; index?: number }
 
-// Toleranz für «gleiche Breite» [m]: unter 5 cm Unterschied gilt die Breite als unverändert (Rundung der Messung)
+// Toleranz für «gleiche Breite» [m]: bis 5 cm Unterschied gilt die Breite als unverändert (Rundung der Messung)
+// Codeprüfung 16.11.2026 (VC32): Vergleich in ganzen Zentimetern, genau 5 cm gilt immer als gleich (vorher je nach Gleitkommarest)
 export const BREITE_TOLERANZ_M = 0.05
 const SPUR = new Set<TeilArt>(['Fahrspur', 'Tram', 'Umweltspur', 'Gemeinsam', 'Kernfahrbahn', 'Velostrasse'])
 
@@ -43,7 +44,7 @@ function seiten(teile: Teil[]): ('A' | 'B' | 'M')[] {
 // Schlüssel der Zuordnung: Art, bei Spuren mit Richtung (eine Spur weniger je Richtung → «entfernt»)
 const schluessel = (t: Teil) => (SPUR.has(t.art) && t.richtung ? `${t.art}|${t.richtung}` : t.art)
 const gleicheBreite = (a: number, b: number) =>
-  (!Number.isFinite(a) && !Number.isFinite(b)) || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= BREITE_TOLERANZ_M)
+  (!Number.isFinite(a) && !Number.isFinite(b)) || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(Math.round(a * 100) - Math.round(b * 100)) <= Math.round(BREITE_TOLERANZ_M * 100))
 
 // Vergleich heute → Planung. Zuordnung je Seite und Art in der Reihenfolge von Rand B nach Rand A: das n-te Element einer Art
 // auf einer Seite heute gehört zum n-ten derselben Art und Seite in der Planung (getauschte Reihenfolge verschiedener Arten,

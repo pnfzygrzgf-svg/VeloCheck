@@ -411,7 +411,7 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
                 <h2>Segmente</h2>
                 {uebersicht ? <>
                   <Uebersicht d={uebersicht} hoehe={40} nummern />
-                  <p className="klein">Der ganze Abschnitt ({Math.round(uebersicht.ab.laenge)} m) wie die Karte von oben: Segment 1 rechts, Fahrtrichtung der Seite A von rechts nach links, Seite A oben. Zahlen: Segmente;
+                  <p className="klein">Der ganze Abschnitt ({Math.round(uebersicht.ab.laenge)} m) wie die Karte von oben: Fahrtrichtung der Seite A von rechts nach links, Seite A oben. Zahlen: Segmente;
                     senkrechte Striche: Segmentgrenzen; schwarze Balken: Fussgängerstreifen; Kreise: Knoten; rot: Lichtsignale; türkis: Haltestellen.</p>
                 </> : <p className="klein">{segs.length} Segmente: {segs.map(g => `${g.nr} (${Math.round(g.len)} m)`).join(', ')}.</p>}
                 <p className="klein">{planHinweis ?? 'Übersichtspläne heute, Planung und Änderungen: als Rollenblätter in eigenen Druckaufträgen («Plan heute», «Plan Planung», «Plan Änderungen»).'}</p>
@@ -463,7 +463,7 @@ export function BerichtSeite({ section, nr, heute, city, breiten, stadtName, rou
                         : 'das Konzept des Abschnitts im Segment oder, wo es keinen Platz hat, die beste Abweichung'}.</p>
                   </>}
                   {/* seit 13.11.2026 (Plan AV-Geometrie A3): «verfügbar … (Median)», damit sie sich von der örtlichen Breite «Fb» der Pläne unterscheidet */}
-                  <h3>Segment {g.nr} · way {g.wayId} · {Math.round(g.len)} m · Fahrbahn {g.heuteVonHand ? `verfügbar ${numDE(g.fahrbahn, 2)} m (von Hand)`
+                  <h3>Segment {g.nr} · way {g.wayId} · {Math.round(g.len)} m · Fahrbahn {g.heuteVonHand && Number.isFinite(g.fahrbahn) ? `verfügbar ${numDE(g.fahrbahn, 2)} m (${g.fahrbahnHerkunft ?? 'von Hand'})`
                     : Number.isFinite(g.fahrbahn) ? `verfügbar ${numDE(g.fahrbahn, 1)} m (Median${g.fahrbahnGeschaetzt ? ', aus OSM geschätzt' : ''})` : '–'}{g.fahrbahnAusAbschnitt ? ' (aus dem Abschnitt)' : ''}</h3>
                   {/* Querschnitt von heute von Hand (seit 14.11.2026, Entscheide 11 und 15): verfügbare Fahrbahn, Summe der Elemente, Rest bzw. Fehlmass */}
                   {g.heuteVonHand && <p className="klein segment-heute-rest">Fahrbahn heute: {heuteRestZeile(heuteRest({ teile: g.heute, fahrbahn: g.fahrbahn }))}</p>}

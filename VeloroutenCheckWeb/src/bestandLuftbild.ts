@@ -32,6 +32,27 @@ export function bandRaster(ab: Abwicklung, qMax: number, schritt = RASTER_M): P[
   for (let q = -qMax; q < qMax; q += schritt) qs.push(q)
   qs.push(qMax)
   for (const s of ss) for (const q of qs) pts.push(ab.punkt(s, q))
+  // Codeprüfung 16.11.2026 (VC42): an jedem Knick der Achse deckt das Raster die Aussenseite nicht (zwischen den Normalen beider Teilstrecken
+  // liegt ein Keil ohne Punkte); dort Punkte im Keil um den Achspunkt bis qMax ergänzen
+  const A = ab.achse
+  for (let i = 1; i + 1 < A.length; i++) {
+    const v0 = [A[i][0] - A[i - 1][0], A[i][1] - A[i - 1][1]], v1 = [A[i + 1][0] - A[i][0], A[i + 1][1] - A[i][1]]
+    const l0 = Math.hypot(v0[0], v0[1]), l1 = Math.hypot(v1[0], v1[1])
+    if (l0 < 1e-9 || l1 < 1e-9) continue
+    const w0 = Math.atan2(v0[1], v0[0]), w1 = Math.atan2(v1[1], v1[0])
+    let dw = w1 - w0
+    while (dw > Math.PI) dw -= 2 * Math.PI
+    while (dw < -Math.PI) dw += 2 * Math.PI
+    if (Math.abs(dw) < 0.05) continue
+    const n = Math.ceil(Math.abs(dw) * qMax / schritt)
+    for (const seite of [1, -1]) for (let k = 0; k <= n; k++) {
+      const w = w0 + dw * k / n + seite * Math.PI / 2
+      for (let r = schritt; r < qMax + schritt; r += schritt) {
+        const rr = Math.min(r, qMax)
+        pts.push([A[i][0] + Math.cos(w) * rr, A[i][1] + Math.sin(w) * rr])
+      }
+    }
+  }
   return pts
 }
 

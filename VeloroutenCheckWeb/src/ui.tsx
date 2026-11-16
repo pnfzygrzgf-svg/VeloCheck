@@ -39,11 +39,13 @@ export function FieldLabel({ label, chip }: { label: string; chip?: React.ReactN
   )
 }
 
-export function NumberField({ label, unit, value, onChange, chip, kompakt, dezimalen }: {
+export function NumberField({ label, unit, value, onChange, chip, kompakt, dezimalen, beimVerlassen }: {
   label: string; unit: string; value: number; onChange: (v: number) => void
   step?: number; chip?: React.ReactNode
   kompakt?: boolean                     // ohne sichtbare Beschriftung, schmal (Zeilen der Aufteilung)
   dezimalen?: number                    // Nachkommastellen der Anzeige (Meter 2, sonst 0); getippt wird frei
+  // Codeprüfung 16.11.2026 (VC30): Wert erst beim Verlassen des Felds bzw. mit Enter übergeben (ein Schritt «Rückgängig» je Eingabe statt je Zeichen)
+  beimVerlassen?: boolean
 }) {
   // Text-Feld mit lokalem Rohtext statt type="number": erlaubt das Komma («2,3») und
   // Tipp-Zwischenstände («2,»), ohne dass der Wert unterwegs zu 0 kollabiert.
@@ -66,8 +68,15 @@ export function NumberField({ label, unit, value, onChange, chip, kompakt, dezim
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <input
           type="text" inputMode="decimal" value={text} aria-label={kompakt ? label : undefined}
-          onChange={e => { setText(e.target.value); onChange(parseZahl(e.target.value)) }}
-          onBlur={() => setText(anzeige(value))}
+          onChange={e => { setText(e.target.value); if (!beimVerlassen) onChange(parseZahl(e.target.value)) }}
+          onBlur={() => {
+            if (!beimVerlassen) { setText(anzeige(value)); return }
+            const p = parseZahl(text)
+            const gleich = Number.isFinite(value) ? p === value : Number.isNaN(p)
+            if (!gleich) onChange(p)
+            setText(anzeige(gleich ? value : p))
+          }}
+          onKeyDown={e => { if (beimVerlassen && e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
           style={{
             width: '100%', minWidth: 0, padding: '8px 10px', borderRadius: 8,
             border: '1px solid var(--border)', fontSize: 'var(--fs-feld)', textAlign: 'right',

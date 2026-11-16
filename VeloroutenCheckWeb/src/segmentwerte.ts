@@ -162,17 +162,24 @@ export function inselMitHand(gemessen: SegmentAv['insel'] | undefined, hand: { b
 export function trottoirMitHand(av: SegmentAv | undefined, hand: { rechts?: number | null; links?: number | null } | undefined, aWay: 'rechts' | 'links'): SegmentAv | undefined {
   if (!hand || (hand.rechts === undefined && hand.links === undefined)) return av
   const bWay = aWay === 'rechts' ? 'links' : 'rechts'
-  const a = hand[aWay] !== undefined ? hand[aWay]! : av?.trottoir?.a ?? null, b = hand[bWay] !== undefined ? hand[bWay]! : av?.trottoir?.b ?? null
+  // Codeprüfung 16.11.2026 (VC29): ohne AV des Segments bleibt die andere Seite offen (undefined = Wert des Abschnitts), nicht «keines»
+  const a = hand[aWay] !== undefined ? hand[aWay]! : av?.trottoir ? av.trottoir.a : undefined
+  const b = hand[bWay] !== undefined ? hand[bWay]! : av?.trottoir ? av.trottoir.b : undefined
   return { ...(av ?? {}), trottoir: { ...(av?.trottoir ?? {}), a, b } }   // Grün/Parkierung des Segments bleiben (seit 12.11.2026)
 }
-export function inselDesAbschnitts(jeSegment: (SegmentAv['insel'] | undefined)[]): Mittelinsel | null {
+// inselnJe (VC29): alle Inseln je Segment mit Schwerpunkt (SegmentAv.inseln; undefined bei Werten von Hand): eine Grenz-Insel, die schon beim
+// Segment davor liegt (gleicher Schwerpunkt), zählt nur einmal, auch wenn sie in einem der beiden Segmente nicht die längste ist
+export function inselDesAbschnitts(jeSegment: (SegmentAv['insel'] | undefined)[], inselnJe?: (SegmentAv['inseln'] | undefined)[]): Mittelinsel | null {
   const alle: Mittelinsel[] = []
+  const nah = (p: P, q: P) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.5
   jeSegment.forEach((i, k) => {
     if (!i || !Number.isFinite(i.fahrbahn)) return
+    const hier = inselnJe?.[k], davor = k > 0 ? inselnJe?.[k - 1] : undefined
     // dieselbe Grenz-Insel wie beim Segment davor: nur einmal zählen (die übrigen Inseln dieses Segments bleiben gezählt)
-    const doppelt = !!i.grenze && k > 0 && !!jeSegment[k - 1]?.grenze && jeSegment[k - 1]!.laenge === i.laenge && jeSegment[k - 1]!.breite === i.breite
+    const doppelt = hier && davor ? hier.filter(x => x.grenze && davor.some(y => y.grenze && nah(x.c, y.c))).length
+      : !!i.grenze && k > 0 && !!jeSegment[k - 1]?.grenze && jeSegment[k - 1]!.laenge === i.laenge && jeSegment[k - 1]!.breite === i.breite ? 1 : 0
     const { grenze: _g, ...ohne } = i
-    const anzahl = Math.max(1, i.anzahl) - (doppelt ? 1 : 0)
+    const anzahl = Math.max(1, i.anzahl) - doppelt
     if (anzahl > 0) alle.push({ ...ohne, anzahl })
   })
   if (!alle.length) return null

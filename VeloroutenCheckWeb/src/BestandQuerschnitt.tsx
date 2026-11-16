@@ -130,7 +130,7 @@ export function BestandQuerschnitt({ section, segmente, nummern, city, rA, rB, o
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', marginTop: 6 }}>
           <span style={{ flex: '0 1 280px' }}>
-            <NumberField label={`Verfügbare Fahrbahn Segment ${nrAktiv} (Bord–Bord)`} unit="m" value={h.a0.fahrbahn}
+            <NumberField label={`Verfügbare Fahrbahn Segment ${nrAktiv} (Bord–Bord)`} unit="m" value={h.a0.fahrbahn} beimVerlassen
                          onChange={v => { if (Number.isFinite(v) && v > 0) onFahrbahn(id, Math.round(v * 100) / 100) }} />
           </span>
           {rText && r.elemente > 0 && (

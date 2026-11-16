@@ -249,6 +249,13 @@ describe('Trottoir und freie Breite an der Insel senkrecht zum Bord: eine schief
     const alt = mittelinselnAlle(achsenVon([cand(61, [0, 3.5], [50, -3.5])]), av)
     expect(alt[0].frei.links).toBeCloseTo(3.03, 2)
   })
+  it('VC44: Insel ausser der Mitte: frei je Seite verschieden (2,00 / 4,00 m)', () => {
+    const insel = rechteck(21, -2, 29, 0)
+    const av = [fl('Strasse_Weg', rechteck(-50, -4, 150, 4), insel), fl('Verkehrsinsel', insel), fl('Trottoir', rechteck(-50, 4, 150, 7)), fl('Trottoir', rechteck(-50, -7, 150, -4))]
+    const f = segmentWerteAlle(achsenVon([cand(61, [0, 0], [50, 0])]), av)[0].inseln?.[0]?.frei
+    expect([f?.a, f?.b].sort()).toEqual([2, 4])
+    expect(f?.a).not.toBe(f?.b)
+  })
 })
 
 // ── Rückfall ohne Bord ──────────────────────────────────────────────────────────────────────────────────────────────────────────────

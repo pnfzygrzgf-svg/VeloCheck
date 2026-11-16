@@ -78,15 +78,26 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
   if (!zeilen.length) return null
   const nrVon = new Map(abschnitte.flatMap((s, i) => (s.candIds ?? []).map(id => [id, i] as [number, number])))
   // Stationierung je Segment im Abschnitt (von – bis, ab dem Anfang des Abschnitts in Streckenrichtung), aus den Segmentlängen
+  // Codeprüfung 16.11.2026 (VC28): läuft die Seite A des Abschnitts gegen die Streckenrichtung (Einbahn gegen die Strecke), stationiert der
+  // Plan von der anderen Seite her (bestand.abwicklung in Richtung A); die Tabelle dann ebenso
   const station = new Map<number, [number, number]>()
-  { let lauf = 0, letzte = -2
-    for (const z of zeilen) { const nr = nrVon.get(z.c.id) ?? -1; if (nr !== letzte) { lauf = 0; letzte = nr }; station.set(z.c.id, [lauf, lauf + z.c.len]); lauf += z.c.len } }
+  { const gruppen = new Map<number, SegmentZeile[]>()
+    for (const z of zeilen) { const nr = nrVon.get(z.c.id) ?? -1; gruppen.set(nr, [...(gruppen.get(nr) ?? []), z]) }
+    const d2 = (p: { lat: number; lon: number }, q: { lat: number; lon: number }) => (p.lat - q.lat) ** 2 + ((p.lon - q.lon) * Math.cos(p.lat * Math.PI / 180)) ** 2
+    const inA = (z: SegmentZeile) => (z.aWay === 'rechts' ? z.c.geom : [...z.c.geom].reverse())
+    for (const g of gruppen.values()) {
+      const l0 = g[0] && inA(g[0]), l1 = g[1] && inA(g[1])
+      const umgekehrt = !!l0?.length && !!l1?.length && d2(l0[l0.length - 1], l1[0]) > d2(l0[0], l1[l1.length - 1])
+      const L = g.reduce((m, z) => m + z.c.len, 0)
+      let lauf = 0
+      for (const z of g) { station.set(z.c.id, umgekehrt ? [L - lauf - z.c.len, L - lauf] : [lauf, lauf + z.c.len]); lauf += z.c.len }
+    } }
   // Änderung je Segment (seit 14.11.2026 querschnittHand.handSetzen): mit Querschnitt von heute von Hand geht sie in dessen Element
   // (Form ersetzen, Breite, Parkierung, Trottoir, Spuren, Insel; die verfügbare Fahrbahn bleibt), sonst wie bisher in die Werte von Hand
   const setze = (z: SegmentZeile, patch: Partial<SegmentHand>) => {
     const ab = abschnitte[nrVon.get(z.c.id) ?? -1]
     onHand(z.c.id, handSetzen(z.c.hand, patch, { stadt: city, routentyp: z.sec.routentyp || ab?.routentyp || 'Velohauptroute',
-      breiten: CITIES[city]?.breiten, av: av?.get(z.c.id), einbahn: !!z.c.einbahn }))
+      breiten: CITIES[city]?.breiten, av: av?.get(z.c.id), einbahn: !!z.c.einbahn, aWay: z.aWay }))
   }
   const zahl = (v: string): number | undefined => { const n = Number(v.replace(',', '.').replace(/[’']/g, '')); return v.trim() && Number.isFinite(n) ? n : undefined }
   // Codeprüfung 16.11.2026 (VC5): dieselben Grenzen wie fallDatei.handGueltig schon bei der Eingabe; ein Wert ausserhalb wird nicht
@@ -277,11 +288,14 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
   }
   const inselFeld = (c: Ctx) => {
     const { z, h, w, insel } = c
+    // Codeprüfung 16.11.2026 (VC26): mit Mittelinsel im Querschnitt von Hand zeigt die Zeile deren Breite; «keine» entfernt sie immer
+    const qInsel = h?.insel === undefined ? c.q?.teile.find(t => t.art === 'Mittelinsel') : undefined
     return <>
-      <select value={h?.insel === undefined ? (insel ? 'av' : 'keine') : h.insel === null ? 'keine' : 'hand'} style={{ ...feldStil, maxWidth: 118 }} aria-label={`Insel, way ${z.c.wayId}`}
+      <select value={h?.insel === undefined ? (qInsel ? 'q' : insel ? 'av' : 'keine') : h.insel === null ? 'keine' : 'hand'} style={{ ...feldStil, maxWidth: 118 }} aria-label={`Insel, way ${z.c.wayId}`}
               title="Mittel- oder Schutzinsel am Segment (AV: Breite × Länge); von Hand streichen oder setzen"
-              onChange={e => setze(z, { insel: e.target.value === 'keine' ? (w?.insel ? null : undefined) : e.target.value === 'hand' ? { breite: insel?.breite ?? 2, laenge: insel?.laenge ?? 10 } : undefined })}>
+              onChange={e => setze(z, { insel: e.target.value === 'keine' ? (w?.insel || qInsel ? null : undefined) : e.target.value === 'hand' ? { breite: qInsel?.breite ?? insel?.breite ?? 2, laenge: insel?.laenge ?? 10 } : undefined })}>
         <option value="keine">keine</option>
+        {qInsel && <option value="q">Querschnitt: {m2(qInsel.breite)}</option>}
         {w?.insel && <option value="av">AV: {(w.inseln ?? [w.insel]).map((i, k) => `I${k + 1} ${m2(i.breite)} × ${i.laenge} m${i.grenze ? ' (Grenze)' : ''}`).join(', ')}</option>}
         <option value="hand">von Hand</option>
       </select>
@@ -405,7 +419,7 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
             {c.h && <button type="button" onClick={() => onHand(c.z.c.id, undefined)} title="Werte von Hand an diesem Segment verwerfen (zurück zu den Quellen)"
                              style={{ border: '1px solid var(--border)', background: '#fff', borderRadius: 6, fontSize: 11, cursor: 'pointer', padding: '1px 6px', marginTop: 2 }}>↺ Quellen</button>}
           </div>)}
-          <div style={titelStil} title="Stationierung ab dem Anfang des Abschnitts in Streckenrichtung (wie im Bestandesplan); darunter die Querstrassen an den Enden (OpenStreetMap)">von – bis</div>
+          <div style={titelStil} title="Stationierung ab dem Anfang des Abschnitts in Richtung der Seite A (wie im Bestandesplan); darunter die Querstrassen an den Enden (OpenStreetMap)">von – bis</div>
           {ctx.map(c => <div key={c.z.c.id} onMouseEnter={() => onHover(c.z.c.id)} style={zellStil(c, { alignItems: 'flex-start', flexDirection: 'column', gap: 0 })}>
             <span>{c.st ? `${Math.round(c.st[0])} – ${Math.round(c.st[1])} m` : '–'}</span>
             {c.g && (c.g.vonName || c.g.bisName) ? <span style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: SP_SEG - 12 }} title={`von ${c.g.vonName ?? '…'} bis ${c.g.bisName ?? '…'}`}>{c.g.vonName ?? '…'} → {c.g.bisName ?? '…'}</span> : null}

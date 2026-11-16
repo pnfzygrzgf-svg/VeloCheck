@@ -95,6 +95,9 @@ describe('Tabelle und Querschnitt sind dieselben Daten', () => {
   it('Radspur und Velogegenverkehr der Quellen bleiben (der Querschnitt kennt sie nur als Velostreifen)', () => {
     const c = cand(1, 0, 200, { ist: 'Radspur', hand: hand0 })
     expect(candToSection(c, true).ist).toBe('Radspur')
+    // VC44: auch der Velogegenverkehr (bis dahin nur im Titel)
+    const g = cand(2, 0, 200, { ist: 'Einbahn Velogegenverkehr mit Markierung', einbahn: 'vor', veloGegenverkehr: true, hand: hand0 })
+    expect(candToSection(g, true).ist).toBe('Einbahn Velogegenverkehr mit Markierung')
   })
   it('Schreiben: Form ersetzen, Breite setzen, Parkierung hinzufügen und entfernen; die verfügbare Fahrbahn bleibt', () => {
     const misch = handSetzen(hand0, { ist: { rechts: 'Mischverkehr' } }, ctx)!
@@ -427,5 +430,29 @@ describe('Querschnitt von Hand: Breite an Haltestelle und Gegenverkehr, Spuren o
     expect(werteAusQuerschnitt(h!.querschnitt!).spuren).toEqual({ vor: ['keine'], rueck: ['keine', 'keine'] })
     const park = { ...q, teile: [t('Trottoir', 2), t('Parkierung', 2), t('Sicherheitsstreifen', 0.8), t('Velostreifen', 1.5), t('Fahrspur', 3), t('Fahrspur', 3), t('Trottoir', 2)] }
     expect(werteAusQuerschnitt(park).spuren).toEqual({ vor: ['keine'], rueck: ['keine'] })
+  })
+})
+
+// Codeprüfung 16.11.2026 (VC24, VC25, VC27)
+describe('Querschnitt von Hand: Velostrasse, Herkunft gemessen, Trottoir der AV bei gedrehtem Querschnitt', () => {
+  const ctx = { stadt: 'bern' as const, routentyp: 'Velohauptroute' as const }
+  const t = (art: Teil['art'], breite: number, extra: Partial<Teil> = {}): Teil => ({ art, breite, ...extra })
+  it('VC24: aus der Velostrasse wird eine Fahrbahn gleicher Breite, das Veloelement kommt dazu', () => {
+    const q = { aWay: 'rechts' as const, fahrbahn: 7, seitenraum: 4, teile: [t('Trottoir', 2), t('Parkierung', 2), t('Velostrasse', 5), t('Trottoir', 2)] }
+    const misch = handSetzen({ querschnitt: q }, { ist: { rechts: 'Mischverkehr' } }, ctx)!
+    expect(misch.querschnitt!.teile.filter(x => x.art === 'Fahrspur').reduce((m, x) => m + x.breite, 0)).toBe(5)
+    const rs = handSetzen({ querschnitt: q }, { ist: { rechts: 'Radstreifen' } }, ctx)!
+    expect(rs.querschnitt!.teile.map(x => x.art)).toEqual(['Trottoir', 'Parkierung', 'Fahrspur', 'Fahrspur', 'Velostreifen', 'Trottoir'])
+  })
+  it('VC25: eine getippte Breite nimmt das Merkmal «gemessen» der Seite weg', () => {
+    const h1 = handSetzen(undefined, { breite: { rechts: 1.47 }, breiteGemessen: { rechts: true } }, ctx)
+    const h2 = handSetzen(h1, { breite: { rechts: 1.8 } }, ctx)
+    expect(h2?.breiteGemessen).toBeUndefined()
+  })
+  it('VC27: «leer = zurück zur AV» nimmt die AV der Way-Seite, auch wenn der Querschnitt mit der anderen Seite A aufgenommen ist', () => {
+    const q = { aWay: 'links' as const, fahrbahn: 7, seitenraum: 5, teile: [t('Trottoir', 3), t('Fahrspur', 3.5, { richtung: 'B' }), t('Fahrspur', 3.5, { richtung: 'A' }), t('Trottoir', 2)] }
+    // heute ist Way-Seite rechts Seite A: AV a = rechts 2,20, b = links 3,30
+    const h = handSetzen({ querschnitt: q, trottoir: { rechts: 3 } }, { trottoir: { rechts: undefined } }, { ...ctx, aWay: 'rechts', av: { trottoir: { a: 2.2, b: 3.3 } } })
+    expect(handWirksam(h).hand?.trottoir?.rechts).toBe(2.2)
   })
 })

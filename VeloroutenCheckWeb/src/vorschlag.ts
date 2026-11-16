@@ -41,7 +41,7 @@ import { formAnzeige, brauchtBreite, erfuellungsgrad, fuehrungsart, haltestellen
   type Haltestellentyp, type IstFuehrungsform, type Routentyp, type Stadt, type Strassentyp } from './fuehrungsform'
 import { bewerteAbschnitt } from './bewertung'
 import { dtvEff, gegenVon, seiteA, seiteB, type Section } from './strecke'
-import { FUSSNETZ, KERN_DTV_MAX, KERN_KMH_MAX, STANDARD_QUELLE, WEG_TEIL, auf5cm, einbahnParkLinks, gruenAusAv, istSchutzinsel, vorgabe, type Aufteilung, type Teil } from './aufteilung'
+import { FUSSNETZ, KERN_DTV_MAX, KERN_KMH_MAX, STANDARD_QUELLE, WEG_TEIL, auf5cm, einbahnParkLinks, gruenAusAv, inselImQuerschnitt, istSchutzinsel, vorgabe, type Aufteilung, type Teil } from './aufteilung'
 import { numDE } from './csv'
 import type { ParkTiefe } from './breitenmessung'
 import type { TempoRegime } from './baselStandard'
@@ -618,8 +618,10 @@ export function eingabenVon(s: Section, stadt: Stadt = 'bern', breiten?: Breiten
   // Mittelinsel: nur eine über SCHUTZINSEL_MAX_M (seit 14.11.2026, Plan Ablauf Bestand/Planung K1; eine Schutzinsel ist eine Engstelle
   // je Segment, gerechnet wird im Normalquerschnitt mit dem Median, Kern und Velostrasse bleiben erlaubt), oder eine, die ein von Hand
   // aufgenommener Querschnitt als Element führt; sonst wie bisher
-  const schutz = istSchutzinsel(s.mittelinsel) && !s.querschnittHand?.teile.some(t => t.art === 'Mittelinsel')
-  const inselB = s.mittelinsel && !schutz && !einbahn && a.ist !== VELOSTRASSE ? s.mittelinsel.breite : 0
+  const inselHand = !!s.querschnittHand?.teile.some(t => t.art === 'Mittelinsel')
+  const schutz = istSchutzinsel(s.mittelinsel) && !inselHand
+  // Codeprüfung 16.11.2026 (VC48): eine Insel an einer Aufweitung (inselImQuerschnitt falsch) führt die Ausgangslage nicht; sie zählt dann auch hier nicht
+  const inselB = s.mittelinsel && !schutz && (inselHand || inselImQuerschnitt(s)) && !einbahn && a.ist !== VELOSTRASSE ? s.mittelinsel.breite : 0
   return {
     ist: form(a), geg: einbahn ? null : form(b),
     breite: { A: breite(a, 'A'), B: einbahn ? null : breite(b, 'B') },
@@ -1114,7 +1116,8 @@ export function aufteilungAusVorschlag(base: Section, a0: Aufteilung, v: Vorschl
     if (da < R + A + H + Tmin - 1e-9) fb = r2(fb - (R + A + H + Tmin - da))
     hsTeile[s] = [{ art: 'Trottoir', breite: T }, { art: 'RadwegAbgesetzt', breite: R }, { art: 'HaltAbstand', breite: A }, { art: 'Haltestelle', breite: H }]
   }
-  const mitte = r2(fb - seitlich - k.insel)
+  // Codeprüfung 16.11.2026 (VC37): nie negative Spurbreiten; überfüllen die Elemente die Fahrbahn, zeigt die Bilanz das Fehlmass
+  const mitte = Math.max(0, r2(fb - seitlich - k.insel))
   let kern: Teil[]
   if (k.insel && !velostr) {
     const art = k.tram ? 'Tram' : 'Fahrspur'

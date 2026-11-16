@@ -149,7 +149,7 @@ export function ElementListe({ teile: L, onTeile, sec, aufteilung, umfeld, rt, b
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
               <button type="button" className="vrc-el-pm" onClick={() => schritt(i, t, -0.1)} style={{ ...kleinKnopfStyle, padding: '5px 8px' }}
                       aria-label={`${el(i)} 10 cm schmaler`} title="10 cm schmaler">−</button>
-              <NumberField kompakt label={`Breite ${el(i)}`} unit="m" value={t.breite} step={0.05}
+              <NumberField kompakt label={`Breite ${el(i)}`} unit="m" value={t.breite} step={0.05} beimVerlassen
                            onChange={v => aendere(i, { ...t, breite: v, angenommen: undefined })} />
               <button type="button" className="vrc-el-pm" onClick={() => schritt(i, t, 0.1)} style={{ ...kleinKnopfStyle, padding: '5px 8px' }}
                       aria-label={`${el(i)} 10 cm breiter`} title="10 cm breiter">+</button>

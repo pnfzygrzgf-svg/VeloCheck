@@ -89,7 +89,7 @@ describe('Bestand aus OSM (bestandOsm.ts)', () => {
       haltestellen: [],
     }
     const b = bestandAuswerten(roh, [[[0, 5], [150, 5]]])
-    expect(b.fgs.map(f => [f.id, f.s, f.q || 0, f.seitenstrasse]))   // q −0 auf der Achse wie 0.toEqual([[7, 60, -12, true], [8, 100, 0, false]])
+    expect(b.fgs.map(f => [f.id, f.s, f.q || 0, f.seitenstrasse])).toEqual([[7, 60, -12, true], [8, 100, 0, false]])   // q −0 auf der Achse wie 0 (VC43: Matcher stand im Kommentar)
     expect(b.fgs[0].laenge).toBe(8)
     expect(b.fgs[0].linieSQ).toEqual([[56, -12], [60, -12], [64, -12]])
     expect(b.fgs[1].linie).toBeUndefined()
@@ -239,7 +239,7 @@ describe('Plan wie die Karte (seit 12.11.2026): Station 0 rechts, Seite A oben',
     expect(planAusrichtungText(268)).toContain('Osten rechts, Norden oben (wie die Karte)')
     expect(planAusrichtungText(182)).toContain('Norden rechts, Osten unten')
     expect(planAusrichtungText(90)).toContain('Seiten getauscht')
-    expect(planAusrichtungText(undefined)).toBe('Seite A oben, ihre Fahrtrichtung von rechts nach links; Segment 1 rechts.')
+    expect(planAusrichtungText(undefined)).toBe('Seite A oben, ihre Fahrtrichtung von rechts nach links.')
   })
 })
 
@@ -657,5 +657,15 @@ describe('Abwicklung über die verlängerte Achse (A0)', () => {
     const hinten = [{ art: 'Strasse_Weg', ringe: [[[120, -3], [150, -3], [150, 3], [120, 3], [120, -3]]] as [number, number][][] }]
     expect(flaechenAbwickeln(hinten, f => f.art, ab)).toEqual([])
     expect(flaechenAbwickeln(lang, f => f.art, ab)[0].ringe[0].map(p => p[0])).toEqual([-100, 200, 200, -100, -100])
+  })
+})
+
+// Codeprüfung 16.11.2026 (VC49): Parkreihe mit Loch zählt ihre Felder einmal
+describe('parkfeldgruppen: Reihe mit Loch', () => {
+  it('die Anzahl der Reihe gilt einmal je Fläche, das Loch ist kein Feld', () => {
+    const aussen: [number, number][] = [[0, 3], [20, 3], [20, 5], [0, 5], [0, 3]]
+    const loch: [number, number][] = [[5, 3.5], [6, 3.5], [6, 4.5], [5, 4.5], [5, 3.5]]
+    const g = parkfeldgruppen([{ art: 'park', ringe: [aussen, loch], anzahl: 4 } as never], 'A')
+    expect(g.map(x => [x.s0, x.s1, x.anzahl])).toEqual([[0, 20, 4]])
   })
 })

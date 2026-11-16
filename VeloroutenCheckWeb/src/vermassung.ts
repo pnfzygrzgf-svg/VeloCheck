@@ -33,6 +33,7 @@ export interface VermassungEingabe {
   // in derselben Reihe mit «− n PP» und weg = true; diese Felder gehören dann nicht in park
   parkWeg?: PlanFlaeche[]
   bordBreite?: (s: number) => number | null
+  laenge?: number     // VC40: Länge des Abschnitts; Längsmasse der Parkfelder enden an 0 bzw. laenge
 }
 
 // ── Profilstationen ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -77,7 +78,9 @@ export function profilStationen(d: VermassungEingabe, laenge: number): Profil[] 
   // Zusammenlegen: nach Rang absteigend (bei gleichem Rang die frühere), eine Station bleibt nur ohne Nachbarn unter 8 m
   const ord = kand.map((k, i) => ({ ...k, i })).sort((x, y) => y.rang - x.rang || x.s - y.s || x.i - y.i)
   const bleibt: typeof ord = []
-  for (const k of ord) if (!bleibt.some(b => Math.abs(b.s - k.s) < PROFIL_MIN_ABSTAND_M)) bleibt.push(k)
+  // Codeprüfung 16.11.2026 (VC41): das Profil eines Segments fällt nicht wegen des Profils eines anderen Segments weg (sonst fehlte die
+  // Masskette eines kurzen Segments ganz)
+  for (const k of ord) if (!bleibt.some(b => Math.abs(b.s - k.s) < PROFIL_MIN_ABSTAND_M && !(b.grund === 'segment' && k.grund === 'segment'))) bleibt.push(k)
   // Segment und Nummer
   const aus: Profil[] = []
   const segNr = (i: number) => d.segmente[i].nr ?? String(i + 1)
@@ -306,11 +309,21 @@ export function laengsmasse(d: VermassungEingabe): Laengsmass[] {
   // Gruppen unter 1 m (seit 13.11.2026): Felder ausserhalb des Abschnitts, die flaechenAbwickeln auf den Rand (s = 0 bzw. Länge)
   // zusammenschiebt, ergaben «0,00 · 8 PP» am Blattanfang; ohne Länge gibt es nichts zu vermassen
   const zuKurz = (g: { s0: number; s1: number }) => g.s1 - g.s0 < 1
-  for (const g of parkgruppenBeider(d.park)) {
+  // Codeprüfung 16.11.2026 (VC40): eine Reihe über das Abschnittsende hinaus endet am Ende; der Text nennt den Teil (die Felderzahl gilt
+  // für die ganze Reihe)
+  const L = d.laenge
+  const zuschneiden = <T extends { s0: number; s1: number }>(g: T): T & { teil: boolean } => {
+    if (L == null || !Number.isFinite(L)) return { ...g, teil: false }
+    const s0 = Math.max(0, g.s0), s1 = Math.min(L, g.s1)
+    return { ...g, s0, s1, teil: s0 > g.s0 + 0.05 || s1 < g.s1 - 0.05 }
+  }
+  for (const g0 of parkgruppenBeider(d.park)) {
+    const g = zuschneiden(g0)
     if (zuKurz(g)) continue
     const l = g.s1 - g.s0
     // «n PP» nur, wenn die Felderzahl aus den Reihen bekannt ist (Bern); sonst nur die Länge (ein Ring ist dort eine ganze Reihe)
-    const text = g.art === 'park' ? `${m2(l)}${g.anzahlBekannt ? ` · ${g.anzahl} PP` : ''}` : g.art === 'parkverbot' ? `Parkverbot ${m2(l)}` : `Zweirad ${m2(l)}`
+    const pp = g.anzahlBekannt ? (g.teil ? ` · Teil einer Reihe von ${g.anzahl} PP` : ` · ${g.anzahl} PP`) : g.teil ? ' · Teil einer Reihe' : ''
+    const text = g.art === 'park' ? `${m2(l)}${pp}` : g.art === 'parkverbot' ? `Parkverbot ${m2(l)}${g.teil ? ' (Teil)' : ''}` : `Zweirad ${m2(l)}${g.teil ? ' (Teil)' : ''}`
     aus.push({ s0: g.s0, s1: g.s1, q: qVon(g.seite, 1), text, grund: 'parkierung' })
   }
   // wegfallende Parkfelder (Änderungsplan): «36,50 · − 5 PP», ohne bekannte Anzahl «36,50 · aufgehoben»

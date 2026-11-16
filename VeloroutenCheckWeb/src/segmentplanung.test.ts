@@ -602,8 +602,10 @@ describe('Übersichtsplan heute und Planung (planDatenVon)', () => {
     expect(d.segmente.map(sg => sg.ausgang)).toEqual(heute.segmente.map(sg => sg.ausgang))
     expect(d.segmente.map(sg => sg.note)).toEqual([null, null])
   })
-  // Drei Pläne (seit 13.11.2026, Plan «Drei Pläne», P2): Parkierung heute beidseits (von Hand), Konzept mit Parkierung nur
-  // auf Seite B: im breiten Segment 1.1 hebt die Planung die Parkierung A auf, im schmalen 1.2 beide Seiten
+  // Drei Pläne (seit 13.11.2026, Plan «Drei Pläne», P2): Parkierung heute beidseits (von Hand), Konzept mit Velostreifen auf Seite B
+  // (die Vorlage plB hat ihre Parkreihe am Rand A; die Parkierung des Konzepts gilt im Segment nicht, sie folgt dem Platz des Segments;
+  // Codeprüfung 16.11.2026, VC45: der Kommentar nannte die Parkierung auf Seite B): im breiten Segment 1.1 hebt die Planung die
+  // Parkierung A auf, im schmalen 1.2 beide Seiten
   describe('drei Pläne: Parkfelder im Plan der Planung und im Änderungsplan', () => {
     const hz = (c: Cand) => zeile({ ...c, hand: { parken: { rechts: true, links: true } } } as Cand)
     const zs = [hz(c1), hz(c2)]

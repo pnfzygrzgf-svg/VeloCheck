@@ -280,7 +280,8 @@ export function nordImPlan(peilungA: number): { x: number; y: number } {
 // statt der Fahrtrichtung A. Beispiel lagetreu, Sehne nach Nordosten: Norden schräg oben links → «Osten rechts, Norden oben».
 export function planAusrichtungText(peilungA?: number, abb?: Pick<LageAbbildung, 'modus' | 'nord'>): string {
   const lagetreu = abb?.modus === 'lagetreu'
-  const fahrt = `Seite A oben, ihre Fahrtrichtung ${lagetreu ? 'im Mittel ' : ''}von rechts nach links; Segment 1 rechts`
+  // Codeprüfung 16.11.2026 (VC38): ohne «Segment 1 rechts» (auf einer Einbahn gegen die Streckenrichtung liegt Segment 1 links)
+  const fahrt = `Seite A oben, ihre Fahrtrichtung ${lagetreu ? 'im Mittel ' : ''}von rechts nach links`
   const darstellung = !abb ? '' : lagetreu ? '; lagetreu (Kurven und Knicke wie in der Karte, gedreht)' : '; abgewickelt (Kurven gerade gezogen)'
   const n = lagetreu ? abb!.nord : peilungA != null && Number.isFinite(peilungA) ? nordImPlan(peilungA) : null
   if (!n) return `${fahrt}${darstellung}.`
@@ -998,6 +999,7 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
     ...(aend ? { parkWeg: [...parkWeg] } : {}),
     aussen: laengsAussen(raender, segmente),
     bordBreite,
+    laenge: L,
   }
   const profile = profilStationen(eingabe, L).filter(p => sichtbar(p.s, 0))
   const lmasse = laengsmasse(eingabe).filter(m => lage || (m.s1 >= von && m.s0 <= bis))
@@ -1811,7 +1813,7 @@ export function PlanSvg({ d, k, fenster, luftbild, onHover, id = 'plan', abb: ab
 
 // Legendentext unter dem Plan (seit 13.11.2026, D4, auf drei Sätze gekürzt): die Zeichen erklärt die Zeichenerklärung
 // (einklappbar über dem Plan, im Rollenblatt neben dem Titelblock)
-export const LEGENDE_TEXT = 'Oben Seite A, unten Seite B, Fahrtrichtung A von rechts nach links (Segment 1 rechts, wie die Karte: Osten rechts bzw. bei Nord–Süd-Strassen Norden rechts). '
+export const LEGENDE_TEXT = 'Oben Seite A, unten Seite B, Fahrtrichtung A von rechts nach links (wie die Karte: Osten rechts bzw. bei Nord–Süd-Strassen Norden rechts). '
   + 'Markierungen als Linien (Velostreifen gelb mit Velo-Piktogramm, Mittellinie gestrichelt), Flächen aus der amtlichen Vermessung und den Parkfeldern der Stadt, '
   + 'Fussgängerstreifen, Knoten, Lichtsignale und Haltestellen aus OpenStreetMap. Masse in m: Massketten quer an den Profilstationen, Längsmasse ausserhalb '
   + 'der Fahrbahn, schwarz; im Plan der Planung Abweichungen vom Konzept gelb hinterlegt, im Änderungsplan nur Linien: Neues und Geändertes rot, Entferntes gelb-olive gestrichelt. '

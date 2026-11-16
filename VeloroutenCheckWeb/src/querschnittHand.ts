@@ -91,7 +91,8 @@ export function werteAusQuerschnitt(q: Q, einbahn = false): WerteAusQuerschnitt 
     // äusserstes Trottoir der Seite (vom Rand bis zur ersten Fahrbahnfläche) samt Parkierung auf Trottoirniveau
     for (const i of vomRand(teile.length, seite)) {
       const t = teile[i]
-      if (istFahrbahnTeil(t)) break
+      // VC29: nur Elemente der eigenen Seite (ohne Fahrbahnelement las sonst jede Seite dasselbe Trottoir)
+      if (istFahrbahnTeil(t) || s[i] !== seite) break
       if (t.art === 'Trottoir') {
         const park = meine.filter(x => x.art === 'Parkierung' && x.trottoirniveau).reduce((m, x) => m + breiteVon(x), 0)
         aus.trottoir[w] = r2(breiteVon(t) + park)
@@ -164,6 +165,12 @@ const JE_SEITE = ['ist', 'spuren', 'parken', 'haltestellentyp', 'ohneHaltestelle
 export function handMischen(hand: SegmentHand | undefined, patch: Partial<SegmentHand>): SegmentHand | undefined {
   const h: SegmentHand = { ...(hand ?? {}), ...patch }
   for (const k of JE_SEITE) if (patch[k]) (h as Record<string, unknown>)[k] = { ...((hand?.[k] as object | undefined) ?? {}), ...(patch[k] as object) }
+  // Codeprüfung 16.11.2026 (VC25): eine Breite ohne Merkmal «gemessen» (getippt, zurück zur Quelle) nimmt das Merkmal der Seite weg
+  if (patch.breite && !patch.breiteGemessen && hand?.breiteGemessen) {
+    const bg = { ...hand.breiteGemessen }
+    for (const w of Object.keys(patch.breite) as WaySeite[]) delete bg[w]
+    h.breiteGemessen = Object.keys(bg).length ? bg : undefined
+  }
   for (const k of Object.keys(h) as (keyof SegmentHand)[]) if (h[k] === undefined) delete h[k]
   for (const k of JE_SEITE) {
     const o = h[k] as Record<string, unknown> | undefined
@@ -177,8 +184,9 @@ export function handMischen(hand: SegmentHand | undefined, patch: Partial<Segmen
 export interface TabellenKontext {
   stadt: Stadt; routentyp: Routentyp
   breiten?: Partial<Record<IstFuehrungsform, BreitenSoll>>
-  av?: SegmentAv          // AV des Segments: «leer = zurück zur AV» beim Trottoir
+  av?: SegmentAv          // AV des Segments: «leer = zurück zur AV» beim Trottoir (a/b in Richtung der heutigen Seite A)
   einbahn?: boolean
+  aWay?: WaySeite         // VC27: Way-Seite der heutigen Seite A (der Querschnitt kann mit einer anderen aufgenommen sein); ohne: wie q.aWay
 }
 
 // Element der Form (Lesen umgekehrt): null = keine eigene Velofläche (Mischverkehr, Velogegenverkehr ohne Markierung)
@@ -213,8 +221,17 @@ function begleiter(teile: Teil[], i: number, s: AB): number {
   return b && ((t.art === 'Velostreifen' && b.art === 'Pfosten') || (t.art === 'Radweg' && b.art === 'Trennstreifen')) ? j : -1
 }
 function formSetzen(teile0: Teil[], s: AB, f: IstFuehrungsform, ctx: TabellenKontext): Teil[] {
-  const teile = [...teile0]
   const ziel = veloArt(f)
+  // Codeprüfung 16.11.2026 (VC24): aus der Velostrasse wird zuerst eine Fahrbahn gleicher Breite (Fahrspuren), dann kommt das Veloelement
+  // der gewählten Form dazu; vorher entfernte «Mischverkehr» die ganze Fahrbahn und «Radstreifen» machte sie zu einem 5-m-Velostreifen
+  const iv = ziel === 'Velostrasse' ? -1 : teile0.findIndex(t => t.art === 'Velostrasse')
+  let teile = [...teile0]
+  if (iv >= 0) {
+    const b = breiteVon(teile0[iv]), h = r2(b / 2)
+    const spuren: Teil[] = ctx.einbahn ? [{ art: 'Fahrspur', breite: b }]
+      : [{ art: 'Fahrspur', breite: h, richtung: 'B' }, { art: 'Fahrspur', breite: r2(b - h), richtung: 'A' }]
+    teile = [...teile0.slice(0, iv), ...spuren, ...teile0.slice(iv + 1)]
+  }
   const st = veloStelle(teile, s)
   const alt = st.i >= 0 ? teile[st.i] : null
   // Velostrasse: die ganze Fahrbahn zwischen den Rändern (Fahrspuren, Kern, Veloflächen beider Seiten in der Fahrbahn) wird eine Fläche
@@ -359,7 +376,7 @@ export function querschnittMitPatch(q: Q, patch: Partial<SegmentHand>, ctx: Tabe
       else if (v === null || typeof v === 'number') { teile = trottoirSetzen(teile, s, null); tr[w] = null }
       else {
         // leer = zurück zur AV: die Breite der AV ins Trottoir (ohne AV bleibt das Element)
-        const av = ctx.av?.trottoir?.[s === 'A' ? 'a' : 'b']
+        const av = ctx.av?.trottoir?.[(ctx.aWay ? w === ctx.aWay : s === 'A') ? 'a' : 'b']
         if (av != null && Number.isFinite(av)) teile = trottoirSetzen(teile, s, av > 0 ? av : null)
         tr[w] = undefined
       }

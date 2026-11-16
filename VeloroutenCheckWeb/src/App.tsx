@@ -2392,7 +2392,8 @@ export default function App() {
     if (!ids.length || achsen.length !== ids.length) return null
     const candById = new Map(candsRef.current.map(c => [c.id, c]))
     const werte = segmentWerteAlle(achsen, flaechen, kanten, undefined, osmFuer(s))
-    return inselDesAbschnitts(ids.map((id, i) => inselMitHand(werte[i].insel, candById.get(id)?.hand?.insel, s.fahrbahnbreite)))
+    return inselDesAbschnitts(ids.map((id, i) => inselMitHand(werte[i].insel, candById.get(id)?.hand?.insel, s.fahrbahnbreite)),
+      ids.map((id, i) => (candById.get(id)?.hand?.insel === undefined ? werte[i].inseln : undefined)))
   }
   // Lichtsignale je Segment (OSM, ladeLichtsignale): Zahl der Anlagenpunkte bis 15 m neben dem Segment, davon Fussgänger-LSA
   const [segmentLsa, setSegmentLsa] = useState<Map<number, { n: number; fussgaenger: number }>>(new Map())
@@ -2714,9 +2715,12 @@ export default function App() {
       const pt = parkierungAufTrottoir(achsen, flaechen, auto)   // Parkierung auf der Trottoirfläche je Seite
       // AV-Werte je Segment mit den Parkfeldern (seit 12.11.2026, E8b): Grün und Parkierung auf dem Trottoir je Segment; ersetzt die
       // Werte ohne Parkfelder aus segmentAvNachfuehren
+      // VC47: die neuen Werte auch für den neuen Start der Planung unten (segmentAvNeu), nicht der Stand der Closure
+      const segmentAvNeu = new Map(segmentAv)
       { const idsP = s.candIds ?? [], achsenP = avAchsen(s, true)
         if (idsP.length && achsenP.length === idsP.length) {
           const werteP = segmentWerteAlle(achsenP, flaechen, kanten, auto, osmFuer(s))
+          idsP.forEach((id, i) => segmentAvNeu.set(id, werteP[i]))
           setSegmentAv(prev => { const m = new Map(prev); idsP.forEach((id, i) => m.set(id, werteP[i])); return m })
         } }
       const tiefe = parkierungTiefe(achsen, auto)                 // Tiefe und Anordnung der Parkierung je Seite
@@ -2734,7 +2738,8 @@ export default function App() {
       const fb = Number.isFinite(s.fahrbahnbreite) ? null : fbAv
       const netz = await netzLaden
       setSections(prev => prev.map(x => {
-        if (x.id !== secId) return x
+        // Codeprüfung 16.11.2026 (VC46): nur derselbe Abschnitt mit denselben Segmenten (zerfiel er während des Ladens, gelten die Werte nicht)
+        if (x.id !== secId || x.candIds?.join(',') !== s.candIds?.join(',')) return x
         let neu: Section = { ...x, trottoirQuelle:'av', trottoir: { a: tr.rechts === undefined ? (x.trottoir?.a ?? NaN) : (tr.rechts ?? NaN), b: tr.links === undefined ? (x.trottoir?.b ?? NaN) : (tr.links ?? NaN),
           ...(pt.rechts && tr.rechts != null ? { parkA: true } : {}), ...(pt.links && tr.links != null ? { parkB: true } : {}),
           ...(tr.gruen?.rechts != null ? { gruenA: tr.gruen.rechts } : {}), ...(tr.gruen?.links != null ? { gruenB: tr.gruen.links } : {}) } }
@@ -2761,7 +2766,7 @@ export default function App() {
         // eine eigene Planung bleibt (nur ein fehlendes Fussverkehrsnetz kommt aus dem Geoportal). Bis dahin: Textvergleich mit dem Start.
         const startX = x.aufteilung ? musterStart(x, segmenteHeuteVon(x), city, cityCfg.breiten) : null
         const zustand = x.aufteilung ? herkunftVon(x.aufteilung, startX) : null
-        if (x.aufteilung && zustand === 'start') neu.aufteilung = planungNachBestand(x.aufteilung, startX, () => musterStart(neu, segmenteHeuteVon(neu), city, cityCfg.breiten))
+        if (x.aufteilung && zustand === 'start') neu.aufteilung = planungNachBestand(x.aufteilung, startX, () => musterStart(neu, segmenteHeuteVon(neu, segmentAvNeu), city, cityCfg.breiten))
         else if (x.aufteilung) neu.aufteilung = zustand === 'hand' ? x.aufteilung : mitTrottoirs(x.aufteilung, neu.trottoir!)
         // ein schon gewähltes Netz bleibt; sonst das aus dem Geoportal (kein Element, darum auch in einer eigenen Planung)
         if (neu.aufteilung && netz && fussnetzOptionen(city).includes(netz.netz) && !neu.aufteilung.fussnetz) neu.aufteilung = { ...neu.aufteilung, fussnetz: netz.netz, fussnetzQuelle: 'geoportal' }
@@ -3494,10 +3499,10 @@ export default function App() {
   // Querschnitt von heute je Segment für die Abschnitte im Reiter «Planen» (nur Abschnitte von der Karte): je Segment
   // heuteJeSegment mit seiner AV. Schlüssel = Abschnitt; die Segmente in der Reihenfolge der candIds (= Nummern 1.1, 1.2 …).
   // Seit 14.11.2026 auch für den Reiter «Bestand» (Liste «Querschnitt von heute je Segment», BestandQuerschnitt.tsx)
-  const segmenteHeuteVon = (s: Section): SegmentHeute[] => {
+  const segmenteHeuteVon = (s: Section, avJe: Map<number, SegmentAv> = segmentAv): SegmentHeute[] => {
     const ids = s.candIds ?? []
     const zs = (segmentVorschau?.zeilen ?? []).filter(z => ids.includes(z.c.id)).sort((a, b) => ids.indexOf(a.c.id) - ids.indexOf(b.c.id))
-    return zs.map(z => ({ z, heute: heuteJeSegment(s, z, segmentAv.get(z.c.id), city, cityCfg.breiten), avGeladen: segmentAv.has(z.c.id) }))
+    return zs.map(z => ({ z, heute: heuteJeSegment(s, z, avJe.get(z.c.id), city, cityCfg.breiten), avGeladen: avJe.has(z.c.id) }))
   }
   const segmenteHeute = useMemo(() => {
     const m = new Map<number, SegmentHeute[]>()
@@ -3551,7 +3556,9 @@ export default function App() {
   // Kontext für eine Änderung der Werte von Hand eines Segments (querschnittHand.handSetzen): Stadt, Routentyp des Abschnitts, AV
   const handKontext = (c: Cand): TabellenKontext => {
     const sec = sectionsRef.current.find(s => s.candIds?.includes(c.id))
-    return { stadt: city, routentyp: sec?.routentyp || 'Velohauptroute', breiten: cityCfg.breiten, av: segmentAv.get(c.id), einbahn: !!c.einbahn }
+    const a = segmentSeiteA.get(c.id)
+    return { stadt: city, routentyp: sec?.routentyp || 'Velohauptroute', breiten: cityCfg.breiten, av: segmentAv.get(c.id), einbahn: !!c.einbahn,
+      ...(a === undefined ? {} : { aWay: a ? 'rechts' as const : 'links' as const }) }
   }
   // Element für Element am Luftbild in den Querschnitt von heute des Segments (Messung.segment.ziel 'querschnitt') oder, seit
   // Etappe E8, in seine Planung von Hand (ziel 'plan' → Messung.segment.ziel 'plan', segmentPlanung[candId].aufteilung)

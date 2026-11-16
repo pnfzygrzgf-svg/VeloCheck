@@ -118,6 +118,8 @@ export function segmentSection(section: Section, z: SegmentZeile, av: SegmentAv 
   s.osmVeloGegenverkehr = seg.osmVeloGegenverkehr
   s.radwegSeparat = seg.radwegSeparat
   s.parallelWeg = seg.parallelWeg
+  // Codeprüfung 16.11.2026 (VC36): OSM lane_markings=no gilt je Segment (Richtungsspuren und Mittellinie im Plan)
+  s.ohneMarkierung = seg.ohneMarkierung
 
   // Fahrbahnbreite aus der AV des Segments; fehlt sie (kurzes Segment, AV nicht geladen), bleibt die des Abschnitts samt Herkunft
   const fb = avFahrbahn(av)
@@ -892,7 +894,8 @@ export const istKonzeptText = (t: string | undefined): boolean => !!t && /(^|\+ 
 // (der Kern hat seine Breite schon, die Velostrasse ist die Mitte).
 function mitFehlmass(a: Aufteilung, fehlt: number): Aufteilung {
   if (!(fehlt > 1e-9)) return a
-  const idx = a.teile.flatMap((t, i) => (t.art === 'Fahrspur' || t.art === 'Tram' || t.art === 'Gemeinsam' ? [i] : []))
+  // Codeprüfung 16.11.2026 (VC34): auch die Kernfahrbahn (das erzwungene Konzept rechnete den Kern auf den Rest herunter, die Bilanz ging auf)
+  const idx = a.teile.flatMap((t, i) => (t.art === 'Fahrspur' || t.art === 'Tram' || t.art === 'Gemeinsam' || t.art === 'Kernfahrbahn' ? [i] : []))
   if (!idx.length) return a
   const je = Math.ceil(fehlt / idx.length / 0.05 - 1e-9) * 0.05
   return { ...a, teile: a.teile.map((t, i) => (idx.includes(i) ? { ...t, breite: r2(t.breite + je) } : t)) }
@@ -947,7 +950,9 @@ function planungJeSegmentRoh(section: Section, K: Konzept, seg: SegmentEingabe, 
   // Katalogvarianten, die dieselbe Aufteilung ergeben wie das Konzept (seit 13.11.2026 abends; Nutzer: «Konzept: Parkierung Seite A
   // aufheben + Velostreifen 2,50 m» und «Parkierung Seite A aufheben + Velostreifen markieren Seite A 2,50 m» standen doppelt in
   // der Liste), fallen weg; eine gespeicherte Wahl mit ihrem Text gilt als Wahl des Konzepts
-  const teileVon = (a: Aufteilung | null, spurWeg?: Eingaben['spurWeg']) => (a ? JSON.stringify(spurenUebertragen(a, seg.a0, spurWeg).teile) : null)
+  // Codeprüfung 16.11.2026 (VC35): mit Tempo und Haltestellentyp («Tempo 30 + Velostreifen» ist nicht das Konzept «Velostreifen»)
+  const teileVon = (a: Aufteilung | null, spurWeg?: Eingaben['spurWeg']) => (a
+    ? JSON.stringify([spurenUebertragen(a, seg.a0, spurWeg).teile, a.tempo ?? null, a.haltestellentyp ?? null]) : null)
   const kTeile = kEintrag && ki.passt ? teileVon(kAufteilung, ki.k.spurWeg) : null
   const konzeptGleich = new Set(kTeile == null ? [] : katListe0.filter(v => teileVon(aufteilungAusVorschlag(seg.sec, seg.a0, leerVorschlag(v.text, v.k), ki.ta), v.k.spurWeg) === kTeile).map(v => v.text))
   const katListe = katListe0.filter(v => !konzeptGleich.has(v.text))
@@ -1090,7 +1095,9 @@ export const planFehlmass = (p: Pick<SegmentPlan, 'planRest'>): boolean =>
 // Planung eines Segments von Hand (segmentPlanung[candId].aufteilung, Status 'hand'): wörtlich, mit Rest bzw. Fehlmass gegenüber ihrer
 // eigenen verfügbaren Fahrbahn (seit 14.11.2026; die Liste bearbeitet sie samt Fahrbahn) und dem Seitenraum des Segments
 function segmentVonHand(seg: SegmentEingabe, a: Aufteilung, noteHeute: number | null, note: number | null): SegmentPlan {
-  return { candId: seg.candId, status: 'hand', text: a.vorschlag ?? 'Planung von Hand', aufteilung: a, note, noteHeute, varianten: [], planRest: planRestVon(a, seg.sec) }
+  // Codeprüfung 16.11.2026 (VC33): die kopierte Massnahme nur als Ausgangspunkt nennen; nach «Von Hand anpassen» kann die Liste sie aufheben
+  return { candId: seg.candId, status: 'hand', text: a.vorschlag ? `ausgehend von «${a.vorschlag}»` : 'Planung von Hand', aufteilung: a, note, noteHeute,
+    varianten: [], planRest: planRestVon(a, seg.sec) }
 }
 // Das Konzept von Hand in einem Segment (Status 'konzeptHand'): jedes Segment bekommt genau die Teile des Konzepts (Kopie, auch die
 // Fahrspuren und die Mittelinsel), mit der verfügbaren Fahrbahn und dem Seitenraum DES SEGMENTS; Rest bzw. Fehlmass in planRest (Text:
@@ -1402,6 +1409,7 @@ export interface SegmentBericht {
   fahrbahn: number              // verfügbare Fahrbahn des Segments (Querschnitt von Hand bzw. AV), nicht die Summe der Elemente
   fahrbahnAusAbschnitt?: boolean
   heuteVonHand?: boolean        // Querschnitt von heute von Hand (seit 14.11.2026): der Bericht nennt Rest bzw. Fehlmass (heuteRest)
+  fahrbahnHerkunft?: string     // VC39: Herkunft der verfügbaren Fahrbahn dazu (fahrbahnHerkunftText: «AV», «gemessen», «von Hand» …)
   // Planung von Hand (seit 14.11.2026, K4): Konzept von Hand oder Segment von Hand; planRest: Rest bzw. Fehlmass der Planung im Segment
   planVonHand?: boolean
   planRest?: PlanRest
@@ -1435,7 +1443,8 @@ export function segmentBerichtDaten(section: Section, segmente: SegmentHeute[], 
       fahrbahn: fb,
       ...(h.fahrbahnAusAbschnitt ? { fahrbahnAusAbschnitt: true } : {}),
       ...(h.fahrbahnMessung === 'osm' ? { fahrbahnGeschaetzt: true } : {}),
-      ...(h.quelle === 'hand' ? { heuteVonHand: true } : {}),
+      // Codeprüfung 16.11.2026 (VC39): Herkunft der verfügbaren Fahrbahn wie Liste und Kasten (ein Querschnitt von Hand kann die der AV haben)
+      ...(h.quelle === 'hand' ? { heuteVonHand: true, fahrbahnHerkunft: fahrbahnHerkunftText(x) } : {}),
       ...(p?.aufteilung && (p.status === 'konzeptHand' || p.status === 'hand') ? { planVonHand: true } : {}),
       ...(p?.planRest ? { planRest: p.planRest } : {}),
     }
