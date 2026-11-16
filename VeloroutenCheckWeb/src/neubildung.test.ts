@@ -144,3 +144,40 @@ describe('Neubildung: Planung je Segment', () => {
     expect(hatEigeneEingaben(s, undefined, { ...s })).toBe(false)   // das Ziel trägt sie gleich
   })
 })
+
+// Codeprüfung 16.11.2026 (VC1, VC2): Seite A bleibt, wo der Abschnitt sie hatte (Fall wie Nachweis pl_15_richtung_kippt.ts)
+import { candsToSections as c2s, ordneSegmente as ordne, seiteA as sA, tauscheSeiten as tausch, zeileImAbschnitt } from './strecke'
+import { abschnitteNeuBilden as neuBilden } from './neubildung'
+import type { Cand as Kand } from './VeloMap'
+import type { Section as Abschnitt } from './strecke'
+describe('Codeprüfung 16.11.2026: Seite A bei «Seiten tauschen» und Neubildung', () => {
+  const M_LAT = 1 / 111320, M_LON = 1 / (111320 * Math.cos((47 * Math.PI) / 180))
+  const pt = (x: number, y: number) => ({ lat: 47 + y * M_LAT, lon: 7.4 + x * M_LON })
+  const BERN = { speed: 30, dtv: 3000, dtvGeprueft: true, routentyp: 'Velohauptroute' as const }
+  // S Nord → Süd (rechte Way-Seite = Westseite), T schliesst am Nordende an und läuft nach Westen
+  const S: Kand = { id: 1, wayId: 1, ist: 'Mischverkehr', len: 100, name: 'Q', geom: [pt(0, 0), pt(0, -100)], selected: true, bern: BERN }
+  const T: Kand = { id: 2, wayId: 2, ist: 'Mischverkehr', len: 200, name: 'Q', geom: [pt(0, 0), pt(-200, 0)], selected: false, bern: BERN }
+  const gegen = (s: Abschnitt, id: number) => (s.candsGegenA ?? []).includes(id)
+  it('VC2: wird T dazugewählt, behält S die Seite A des Trägers (Westseite), Konzept und Haltestelle bleiben dort', () => {
+    let [sec] = c2s([S, T], 'bern')
+    const teile = [{ art: 'Fahrspur' as const, breite: 3.25, richtung: 'B' as const }, { art: 'Fahrspur' as const, breite: 3.25, richtung: 'A' as const },
+      { art: 'Velostreifen' as const, breite: 2 }]
+    sec = { ...sec, haltestellentyp: 'Kaphaltestelle', aufteilung: { fahrbahn: 8.5, herkunft: 'hand', teile } }
+    const vorher = gegen(sec, 1)
+    const r = neuBilden([sec], [S, { ...T, selected: true }], 'bern')
+    const neu = r.sections.find(s => s.candIds?.includes(1))!
+    expect(gegen(neu, 1)).toBe(vorher)
+    expect(sA(neu).haltestellentyp).toBe('Kaphaltestelle')
+    expect(neu.aufteilung!.teile).toEqual(teile)
+    // die Zeile von S in diesem Abschnitt hat dieselbe Way-Seite als Seite A wie vorher
+    const z = zeileImAbschnitt(ordne([S, { ...T, selected: true }]).find(x => x.c.id === 1)!, neu)
+    expect(z.aWay).toBe(vorher ? 'links' : 'rechts')
+  })
+  it('VC1: nach «Seiten tauschen» dreht die Segmentzeile mit (Way-Seite und Werte des Segments)', () => {
+    const [sec] = c2s([S], 'bern'), z = ordne([S]).find(x => x.c.id === 1)!
+    expect(zeileImAbschnitt(z, sec)).toBe(z)
+    const zg = zeileImAbschnitt(z, tausch(sec))
+    expect(zg.aWay).toBe(z.aWay === 'rechts' ? 'links' : 'rechts')
+    expect(zg.sec.peilungA).toBe(tausch(z.sec).peilungA)
+  })
+})

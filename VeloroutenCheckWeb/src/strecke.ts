@@ -949,6 +949,14 @@ export function ordneSegmente(cands: Cand[]): (Seg & { c: Cand; aWay: WaySeite }
     achsGleich: !c.einbahn || (c.einbahn === 'vor') === gleich[i],
   }))
 }
+/** Codeprüfung 16.11.2026 (VC1): Segmentzeile (ordneSegmente, in Streckenrichtung) in der Richtung ihres Abschnitts. Läuft das Segment
+ *  im Abschnitt anders zur Seite A (candsGegenA, etwa nach «Seiten tauschen» oder einer Neubildung, die die Seite A des Trägers behält),
+ *  werden Way-Seite (aWay) und Werte des Segments (sec) gespiegelt */
+export function zeileImAbschnitt<Z extends { c: { id: number }; aWay: WaySeite; sec: Section }>(z: Z, sec: Section | undefined): Z {
+  if (!sec) return z
+  const soll: WaySeite = (sec.candsGegenA ?? []).includes(z.c.id) ? 'links' : 'rechts'
+  return soll === z.aWay ? z : { ...z, aWay: soll, sec: tauscheSeiten(z.sec) }
+}
 export function candsToSections(cands: Cand[], city: Stadt = 'bern'): Section[] {
   return mergeSegs(ordneSegmente(cands), city)
 }

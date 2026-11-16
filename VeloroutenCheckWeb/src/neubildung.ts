@@ -8,7 +8,7 @@
 // verloren und werden gemeldet (verloren), nicht stillschweigend verworfen. Abschnitte von Hand (ohne Segmente) bleiben.
 import type { Cand } from './VeloMap'
 import type { Stadt } from './fuehrungsform'
-import { candsToSections, gegenVon, type Section, type Quelle } from './strecke'
+import { candsToSections, gegenVon, tauscheSeiten, teileUmkehren, type Section, type Quelle } from './strecke'
 import { haltMessungenVerteilen } from './haltestelleGemessen'
 import { fgsHandVerteilen } from './fgsHand'
 
@@ -28,11 +28,18 @@ const EINGABE = ['zrw', 'haltestellenbereich', 'haltestellenbereichNein', 'aufte
 // eingesammelt und folgt dem Segment in den neuen Abschnitt (segmentPlanungSammeln); verloren ist ein Eintrag nur, wenn sein
 // Segment in keinem neuen Abschnitt landet.
 type Wahl = NonNullable<Section['segmentPlanung']>
-function segmentPlanungSammeln(alt: Section[], traeger: Section | undefined, ids: Set<number>): Wahl | undefined {
+/** Codeprüfung 16.11.2026 (VC2): läuft das Segment id im Abschnitt s gegen Seite A (candsGegenA)? */
+const gegenIn = (s: Section, id: number) => (s.candsGegenA ?? []).includes(id)
+// Planung je Segment: liegt Seite A für das Segment im neuen Abschnitt auf der anderen Strassenseite als im alten, wird sie gespiegelt
+// (Teile umgekehrt wie bei «Seiten tauschen»); sonst lag sie nach dem Dazuwählen eines Segments seitenverkehrt
+function segmentPlanungSammeln(alt: Section[], traeger: Section | undefined, ids: Set<number>, neu0?: Section): Wahl | undefined {
   const neu: Wahl = {}
   // Träger zuletzt: bei doppelten Einträgen (sollte nicht vorkommen) gilt seiner
   for (const s of [...alt.filter(x => x !== traeger), ...(traeger ? [traeger] : [])])
-    for (const [id, w] of Object.entries(s.segmentPlanung ?? {})) if (ids.has(Number(id))) neu[Number(id)] = w
+    for (const [id, w] of Object.entries(s.segmentPlanung ?? {})) if (ids.has(Number(id))) {
+      const kippt = !!neu0 && gegenIn(s, Number(id)) !== gegenIn(neu0, Number(id))
+      neu[Number(id)] = kippt && w.aufteilung ? { ...w, aufteilung: { ...w.aufteilung, teile: teileUmkehren(w.aufteilung.teile) } } : w
+    }
   return Object.keys(neu).length ? neu : undefined
 }
 
@@ -108,8 +115,13 @@ export function abschnitteNeuBilden(alt: Section[], cands: Cand[], city: Stadt):
     if (!traeger) return frisch
     benutzt.add(traeger.nr)
     traegerVon[i] = { nr: traeger.nr, len: ueberdeckung[0].len }
-    const neu = eingabenUebernehmen(frisch, traeger.s)
-    const wahl = segmentPlanungSammeln(vonKarte.map(x => x.s), traeger.s, ids)
+    // VC2 (Codeprüfung 16.11.2026): der neue Abschnitt behält die Seite A des Trägers. Läuft das längste gemeinsame Segment im frischen
+    // Abschnitt anders zur Seite A als im Träger (die Streckenrichtung kippt, etwa nach dem Dazuwählen eines Segments am anderen Ende,
+    // oder der Träger war mit «Seiten tauschen» gedreht), wird der frische Abschnitt gedreht, bevor die Eingaben übernommen werden
+    const gemeinsam = (traeger.s.candIds ?? []).filter(id => ids.has(id)).sort((a, b) => (lenVon.get(b) ?? 0) - (lenVon.get(a) ?? 0))[0]
+    const basis = gemeinsam !== undefined && gegenIn(frisch, gemeinsam) !== gegenIn(traeger.s, gemeinsam) ? tauscheSeiten(frisch) : frisch
+    const neu = eingabenUebernehmen(basis, traeger.s)
+    const wahl = segmentPlanungSammeln(vonKarte.map(x => x.s), traeger.s, ids, neu)
     if (wahl) neu.segmentPlanung = wahl; else delete neu.segmentPlanung
     return neu
   })

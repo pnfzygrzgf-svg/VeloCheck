@@ -47,7 +47,7 @@ import type { AvFlaeche } from './av'
 import { luftbildLaden, profilLesen, markierungenFinden, markierungenAbschnitt, segmentMitten, ohneRinne, LAENGS_M, LUFTBILD_NAME, type LuftbildQuelle } from './markierungen'
 import { artVorschlag, aufnahmeTeile, avArtAn, fangeLage, grenzenAufLinie, querLinie, GANZ, type QsArt, FANG_MAX_M as QS_FANG_MAX_M, FANG_PX as QS_FANG_PX } from './querschnittAufnahme'
 import {
-  candsToSections, defaultSection, dtvAssumed, gegenVon, ordneSegmente, seiteA, seiteB, tauscheSeiten, trenngrundVon, type SegmentHand,
+  candsToSections, defaultSection, dtvAssumed, gegenVon, ordneSegmente, seiteA, seiteB, tauscheSeiten, trenngrundVon, zeileImAbschnitt, type SegmentHand,
   luftbildHinweis, luftbildUebernehmen, setzeGemesseneBreite, velostrasseGleich, velostrasseBreiteAusFahrbahn,
   type Quelle, type Section, type Seite, type SeitenQuelle,
 } from './strecke'
@@ -2394,11 +2394,17 @@ export default function App() {
   // nach dem Übernehmen für alle Karten-Abschnitte geladen (Nutzer: «ich sehe keine Haltestelle, Knoten, FGS auf der Karte»),
   // nicht erst beim Öffnen des Reiters «Bestand»; der Plan nimmt ihn von hier.
   const bestandOsmRef = useRef(new Map<string, BestandOsm>())
+  // Codeprüfung 16.11.2026 (VC1): der OSM-Bestand liegt in (s, q) der Abwicklung in Richtung Seite A; nach «Seiten tauschen» dreht sie.
+  // Schlüssel darum mit der Richtung (candsGegenA); die Antwort von OSM (roh) wird je Segmentmenge gemerkt und für die andere Richtung
+  // ohne neue Abfrage ausgewertet (osmFuer)
+  const abKey = (s: Section) => `${(s.candIds ?? []).join(',')}|${[...(s.candsGegenA ?? [])].sort((a, b) => a - b).join(',')}`
+  const osmRohRef = useRef(new Map<string, BestandRoh | null>())
   const [bestandOsmStand, setBestandOsmStand] = useState(0)   // zählt die geladenen OSM-Bestände (Querstrassen in der Segmenttabelle)
   const bestandOsmUebernehmen = (s: Section, roh: BestandRoh | null): BestandOsm => {
     const achsen = avAchsen(s, true)
     const osm = roh ? bestandAuswerten(roh, achsen) : { fgs: [], knoten: [], lsa: [], haltestellen: [] }
-    bestandOsmRef.current.set((s.candIds ?? []).join(','), osm)
+    bestandOsmRef.current.set(abKey(s), osm)
+    osmRohRef.current.set((s.candIds ?? []).join(','), roh)
     setBestandOsmStand(n => n + 1)
     // Kartenebene «Bestand»: dieselben Objekte auf der Karte, je Abschnitt ergänzt
     const wgs = (p: P) => zuWgs(p[0], p[1])
@@ -2415,10 +2421,20 @@ export default function App() {
   // der Plan. Der OSM-Bestand des Abschnitts wird darum vor der Messung geladen (laufende Abfragen je Abschnitt geteilt); ohne Antwort
   // misst sie ohne Abzweigungen. osmFuer: der geladene Bestand für die Messung (null, solange keiner da ist)
   const osmLaufend = useRef(new Map<string, Promise<BestandOsm | null>>())
-  const osmFuer = (s: Section): BestandOsm | null => bestandOsmRef.current.get((s.candIds ?? []).join(',')) ?? null
+  const osmFuer = (s: Section): BestandOsm | null => {
+    const da = bestandOsmRef.current.get(abKey(s))
+    if (da) return da
+    const ids = (s.candIds ?? []).join(',')
+    if (!osmRohRef.current.has(ids)) return null
+    // andere Richtung (Seiten getauscht): dieselbe Antwort neu auswerten, ohne Abfrage und ohne Kartenebene (Lage in LV95 gleich)
+    const roh = osmRohRef.current.get(ids)
+    const osm = roh ? bestandAuswerten(roh, avAchsen(s, true)) : { fgs: [], knoten: [], lsa: [], haltestellen: [] }
+    bestandOsmRef.current.set(abKey(s), osm)
+    return osm
+  }
   const osmVorMessung = (s: Section): Promise<BestandOsm | null> => {
-    const key = (s.candIds ?? []).join(',')
-    const da = bestandOsmRef.current.get(key)
+    const key = abKey(s)
+    const da = osmFuer(s)
     if (da) return Promise.resolve(da)
     let pr = osmLaufend.current.get(key)
     if (!pr) {
@@ -2596,7 +2612,7 @@ export default function App() {
   const bestandLaden = async (secId: number) => {
     const s = sectionsRef.current.find(x => x.id === secId)
     if (!s || !s.candIds?.length) return
-    const schluessel = s.candIds.join(',')
+    const schluessel = abKey(s)   // VC1: mit der Richtung (nach «Seiten tauschen» neu)
     if (bestandDaten.get(secId)?.schluessel === schluessel || bestandLaufend.current.has(schluessel)) return
     bestandLaufend.current.add(schluessel)
     try {
@@ -2619,7 +2635,7 @@ export default function App() {
       const parkBord = parkFelderAmBord(parkRoh, messungAbschnitt(achsen, avRoh, osmFuer(s)), parkRegelStadt(cfgFuer(s).parkierung))
       const park = flaechenAbwickeln(parkBord, f => (f.zweirad ? 'zweirad' : f.verbot ? 'parkverbot' : 'park'), ab)
       setBestandDaten(prev => new Map(prev).set(secId, { schluessel, ab, flaechen, bordFlaechen, park, raender, osm: null }))
-      let osm = bestandOsmRef.current.get(schluessel)
+      let osm = osmFuer(s) ?? undefined
       if (!osm) {
         const geom = s.candIds.flatMap(id => candsRef.current.find(c => c.id === id)?.geom ?? [])
         const roh = await ladeBestandOsm(geom).catch(() => null)
@@ -3407,11 +3423,15 @@ export default function App() {
 
   // Segmente prüfen (SegmentTabelle.tsx): die gewählten Segmente geordnet und die Abschnitte, die beim Übernehmen entstehen.
   // Parallele Wege wie beim Übernehmen der Strasse zuordnen, sonst stünden sie als eigene Zeilen da.
+  // Codeprüfung 16.11.2026 (VC1): die Zeilen folgen der Seite A ihres Abschnitts. ordneSegmente richtet sie nach der Streckenrichtung
+  // aus; ist der Abschnitt mit «Seiten tauschen» gedreht (candsGegenA), werden Way-Seite (aWay) und Werte des Segments (sec) gespiegelt,
+  // damit Querschnitt von heute, Planung je Segment, Pläne und Bericht dieselbe Seite A haben wie der Abschnitt
   const segmentVorschau = useMemo(() => {
     if (!selCount) return null
     const mit = mitParallelen(cands)
-    return { zeilen: ordneSegmente(mit), abschnitte: candsToSections(mit, city) }
-  }, [cands, city, selCount])   // eslint-disable-line react-hooks/exhaustive-deps
+    const zeilen = ordneSegmente(mit).map(z => zeileImAbschnitt(z, sections.find(x => x.candIds?.includes(z.c.id))))
+    return { zeilen, abschnitte: candsToSections(mit, city) }
+  }, [cands, city, selCount, sections])   // eslint-disable-line react-hooks/exhaustive-deps
   // Messen in ein Feld der Segmenttabelle (📏 am Feld): Abschnitt und Seite A/B des Segments bestimmen, dann das Mess-Werkzeug
   const segmentMessen = (candId: number, way: 'rechts' | 'links', ziel: SegmentMessZiel) => {
     const sec = sectionsRef.current.find(s => s.candIds?.includes(candId))
@@ -3608,7 +3628,22 @@ export default function App() {
   }
   const add = () => setSections(prev => [...prev, defaultSection()])
   const remove = (id: number) => setSections(prev => prev.filter(s => s.id !== id))
-  const tauschen = (id: number) => setSections(prev => prev.map(s => (s.id === id ? tauscheSeiten(s) : s)))
+  // VC1: die Werte je Segment hängen an der Richtung (Abwicklung in Richtung Seite A): nach dem Tausch neu rechnen
+  const tauschen = (id: number) => {
+    const alt = sectionsRef.current.find(s => s.id === id)
+    setSections(prev => prev.map(s => (s.id === id ? tauscheSeiten(s) : s)))
+    if (!alt?.candIds?.length) return
+    const neu = tauscheSeiten(alt), fl = avCacheRef.current.get(alt.candIds.join(','))
+    const achsen = avAchsen(neu, true)
+    setSegmentAv(prev => {
+      const m = new Map(prev)
+      if (fl && achsen.length === alt.candIds!.length) {
+        const werte = segmentWerteAlle(achsen, fl, bordkanten(fl), undefined, osmFuer(neu))
+        alt.candIds!.forEach((cid, i) => m.set(cid, werte[i]))
+      } else for (const cid of alt.candIds!) m.delete(cid)
+      return m
+    })
+  }
   const luftbildAnnehmen = (id: number, welche: { a: boolean; b: boolean }) =>
     setSections(prev => prev.map(s => (s.id === id ? luftbildUebernehmen(s, welche) : s)))
 
@@ -3752,13 +3787,13 @@ export default function App() {
     // (Ebene «Bestand») gelegt, damit die Objekte gleich nach dem Übernehmen zu sehen sind
     if (alle && !nachgeladenRef.current.has(`bestand|${alle}`)) {
       nachgeladenRef.current.add(`bestand|${alle}`)
-      const offen = mitAchse.filter(s => !bestandOsmRef.current.has(s.candIds!.join(',')))
+      const offen = mitAchse.filter(s => !osmFuer(s))
       if (offen.length) {
         const segs = offen.flatMap(s => (s.candIds ?? []).map(id => candsRef.current.find(c => c.id === id)).filter((c): c is Cand => !!c))
         // FB10: die laufende Abfrage je Abschnitt merken (osmVorMessung wartet auf sie statt doppelt zu fragen)
         const alleP = ladeBestandOsm(segs.flatMap(c => c.geom))
         for (const s of offen) {
-          const key = s.candIds!.join(',')
+          const key = abKey(s)
           if (!osmLaufend.current.has(key)) osmLaufend.current.set(key,
             alleP.then(roh => bestandOsmUebernehmen(s, roh), () => null).finally(() => osmLaufend.current.delete(key)))
         }
@@ -3894,7 +3929,7 @@ export default function App() {
   const segmentGrenzen = useMemo(() => {
     const m = new Map<number, SegmentGrenze>()
     for (const s of sections) {
-      const osm = bestandOsmRef.current.get((s.candIds ?? []).join(','))
+      const osm = osmFuer(s)
       if (!osm?.knoten.length) continue
       const achsen = avAchsen(s, true)
       if (!achsen.length) continue
@@ -4586,7 +4621,7 @@ export default function App() {
         const zs = (segmentVorschau?.zeilen ?? []).filter(z => ids.includes(z.c.id)).sort((x, y) => ids.indexOf(x.c.id) - ids.indexOf(y.c.id))
         const sh = segmenteHeute.get(s.id) ?? segmenteHeuteVon(s)
         const bd = bestandDaten.get(s.id)
-        const bestand = bd && !bd.fehler && bd.schluessel === ids.join(',') ? bd : undefined
+        const bestand = bd && !bd.fehler && bd.schluessel === abKey(s) ? bd : undefined
         const planHeute = bestand ? planDatenVon(s, bestand, zs, segmentAv, segmentNummern, city) : undefined
         const planPlanung = bestand ? planDatenVon(s, bestand, zs, segmentAv, segmentNummern, city, 'planung') : undefined
         const planAenderung = bestand ? planDatenVon(s, bestand, zs, segmentAv, segmentNummern, city, 'aenderung') : undefined   // seit 13.11.2026, Plan «Drei Pläne», P5
@@ -4673,7 +4708,7 @@ export default function App() {
             zu={zuSec.has(s.id)} onKlappen={() => klappen(s.id)}
             ansicht={planenAn ? 'planen' : 'bewerten'}
             tab={!planenAn ? 'bewerten' : bestandTab.has(s.id) ? 'bestand' : planTab.has(s.id) ? 'planen' : 'bewerten'} onTab={t => tabSetzen(s.id, t)}
-            bestand={(b => (b && b.schluessel === (s.candIds ?? []).join(',') ? b : undefined))(bestandDaten.get(s.id))} onBestandLaden={() => void bestandLaden(s.id)}
+            bestand={(b => (b && b.schluessel === abKey(s) ? b : undefined))(bestandDaten.get(s.id))} onBestandLaden={() => void bestandLaden(s.id)}
             onBestandBericht={(luftbild, modus) => setBestandBericht({ secId: s.id, luftbild, modus })}
             massstab={massstab} onMassstab={setMassstab} massstabPlan={massstabPlan} onMassstabPlan={setMassstabPlan}
             av={datenCfg.avKanton && s.candIds?.length ? {
