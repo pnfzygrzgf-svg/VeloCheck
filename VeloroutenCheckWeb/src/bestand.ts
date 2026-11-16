@@ -166,6 +166,9 @@ const EINM_UMKREIS_M = 20
 // Annahme (Hinweis des Nutzers 16.11.2026): Randstrecke in einer Einmündung bis zu dieser Länge, die mehr als INSEL_SPITZE_AUSSEN_M
 // ausserhalb der Linie zwischen den Bordstellen davor und danach liegt, ist eine Inselspitze
 const INSEL_SPITZE_MAX_M = 8
+// Annahme (Hinweis des Nutzers 16.11.2026): Ausweitung neben einer Einmündung, ab der ein Punkt zu ihr zählt (Ausrundung der Ecke)
+const EINM_RAND_M = 0.1
+const EINM_RAND_MAX_M = 8
 const INSEL_SPITZE_AUSSEN_M = 0.2
 // Seit 13.11.2026 abends mit 1 m statt 5 m Abtastung (fahrbahnraender): die Schwellen bleiben (Umkreis ±20 m, 1 m nach aussen),
 // sie sind in Metern gerechnet und hängen nicht vom Schritt ab; der Umkreis wird über die sortierten Stationen als Fenster
@@ -186,6 +189,33 @@ function randGlaetten(roh: Rand[], seite: 'links' | 'rechts'): { wert: (number |
     const m = um.length % 2 ? um[(um.length - 1) / 2] : (um[um.length / 2 - 1] + um[um.length / 2]) / 2
     return a - m <= EINM_M
   })
+  // Hinweis des Nutzers 16.11.2026 (Kirchenfeldstrasse / Thormannstrasse): die Ausrundungen am Rand einer Einmündung liegen weniger als
+  // EINM_M ausserhalb und galten als Rand; Linien und Velostreifen bogen dort aus. Punkte direkt neben einer Einmündung zählen zu ihr,
+  // sobald sie mehr als EINM_RAND_M ausserhalb des Medians liegen (wiederholt, bis die Ausrundung ganz dazugehört)
+  // Bezug: Gerade (kleinste Quadrate) durch die gültigen Randpunkte im Umkreis; sie folgt einer schief liegenden Achse (der Median täte das
+  // nicht, und die Regel frässe sich durch einen gleichmässig schiefen Rand). Nur bis EINM_RAND_MAX_M neben der Einmündung
+  const einm0 = gueltig.map(g => !g)
+  const nahEinm = (i: number) => einm0.some((e, j) => e && abs[j] != null && Math.abs(roh[j].s - roh[i].s) <= EINM_RAND_MAX_M + 1e-9)
+  const bezug = (i: number): number | null => {
+    let sn = 0, ss = 0, sv = 0, sss = 0, ssv = 0
+    for (let j = 0; j < n; j++) {
+      if (!gueltig[j] || abs[j] == null || Math.abs(roh[j].s - roh[i].s) > EINM_UMKREIS_M + 1e-9) continue
+      const x = roh[j].s - roh[i].s, v = abs[j]!
+      sn++; ss += x; sv += v; sss += x * x; ssv += x * v
+    }
+    if (sn < 3) return null
+    const det = sn * sss - ss * ss
+    return Math.abs(det) < 1e-9 ? sv / sn : (sv * sss - ss * ssv) / det   // Achsenabschnitt bei x = 0 (Station i)
+  }
+  for (let wieder = true; wieder;) {
+    wieder = false
+    for (let i = 0; i < n; i++) {
+      if (!gueltig[i] || abs[i] == null) continue
+      const neben = (i > 0 && !gueltig[i - 1] && abs[i - 1] != null) || (i + 1 < n && !gueltig[i + 1] && abs[i + 1] != null)
+      const m = neben && nahEinm(i) ? bezug(i) : null
+      if (m != null && abs[i]! - m > EINM_RAND_M) { gueltig[i] = false; wieder = true }
+    }
+  }
   // Hinweis des Nutzers 16.11.2026 (Kirchenfeldstrasse / Thormannstrasse): eine kurze Randstrecke mitten in einer Einmündung (beidseits
   // ohne Bord), die nach aussen versetzt liegt, ist die Spitze einer Insel in der Einmündung, nicht der Rand der Strasse; sie gilt als
   // Einmündung (sonst bogen Linien und Velostreifen im Plan zur Inselspitze aus). Eine kurze Bordstrecke in der Flucht des Rands (Ecke

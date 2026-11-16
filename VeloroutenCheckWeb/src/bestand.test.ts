@@ -688,3 +688,17 @@ describe('fahrbahnraender: Inselspitze in einer Einmündung', () => {
     expect(rd.find(x => x.s === 45)!.einmuendung?.rechts).toBeUndefined()
   })
 })
+
+// Hinweis des Nutzers 16.11.2026: Ausrundungen am Rand einer Einmündung (unter 1 m breiter) zählen zu ihr
+describe('fahrbahnraender: Ausrundung neben einer Einmündung', () => {
+  it('die Ecken der Einmündung biegen den Rand nicht aus; ein schief laufender Rand bleibt', () => {
+    // Rand rechts bei q 5; Einmündung s 45–55 bis q 20, davor und danach je 3 m Ausrundung auf q 5,5
+    const ring = [[0, -5], [100, -5], [100, 5], [58, 5], [58, 5.5], [55, 5.5], [55, 20], [45, 20], [45, 5.5], [42, 5.5], [42, 5], [0, 5], [0, -5]] as [number, number][]
+    const rd = fahrbahnraender([{ art: 'Strasse_Weg', ringe: [ring] }] as never, 100)
+    for (const s of [43, 44, 56, 57]) expect(rd.find(x => x.s === s)!.rechts).toBeCloseTo(5, 1)
+    // schief: Rand rechts von q 5 auf q 8 über 100 m, ohne Einmündung: unverändert
+    const schief = fahrbahnraender([{ art: 'Strasse_Weg', ringe: [[[0, -5], [100, -5], [100, 8], [0, 5], [0, -5]]] }] as never, 100)
+    expect(schief.find(x => x.s === 50)!.rechts).toBeCloseTo(6.5, 1)
+    expect(schief.some(x => x.einmuendung)).toBe(false)
+  })
+})
