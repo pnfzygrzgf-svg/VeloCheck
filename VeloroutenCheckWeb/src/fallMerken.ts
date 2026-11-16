@@ -18,6 +18,11 @@ export function fallMerken(text: string, speicher: Speicher | null = lokal()): b
 export function fallGemerkt(speicher: Speicher | null = lokal()): string | null {
   try { return speicher?.getItem(FALL_SCHLUESSEL) ?? null } catch { return null }
 }
+/** Codeprüfung 16.11.2026 (VC5): Sicherung eines gemerkten Falls, der sich nicht laden liess */
+export const FALL_DEFEKT_SCHLUESSEL = 'vrc.fall.nicht-geladen'
+export function fallSichern(text: string, speicher: Speicher | null = lokal()): void {
+  try { speicher?.setItem(FALL_DEFEKT_SCHLUESSEL, text) } catch { /* voller Speicher: dann bleibt nur die Meldung */ }
+}
 export function fallVergessen(speicher: Speicher | null = lokal()): void {
   try { speicher?.removeItem(FALL_SCHLUESSEL) } catch { /* ohne Speicher gibt es nichts zu löschen */ }
 }

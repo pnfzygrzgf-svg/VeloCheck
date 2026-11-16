@@ -823,7 +823,7 @@ export function AufteilungPlanen({ section, heute, city, rA, rB, onChange, av, o
         )}
         {/* Elemente der Planung (ElementListe.tsx, seit 14.11.2026 eigene Komponente, dieselbe wie im Reiter «Bestand») */}
         <ElementListe teile={L} onTeile={setTeile} sec={secL} aufteilung={aL} umfeld={umfeld} rt={rt} breiten={breiten} einbahn={einbahn} rA={rA} rB={rB}
-                      fbZiel={aL.fahrbahn} hinweis={planHinweis} onHinweis={setPlanHinweis}
+                      fbZiel={aL.fahrbahn} hinweis={planHinweis} onHinweis={setPlanHinweis} ziel={segPlanModus ? `segment:${zielSeg!.z.c.id}` : 'konzept'}
                       onMessen={onTeileMessen ? i => onTeileMessen({ ziel: 'plan', nr: i }, segPlanModus ? zielSeg!.z.c.id : undefined) : undefined} />
 
         {/* Bilanz über den ganzen Querschnitt (bilanz, bilanzText) */}

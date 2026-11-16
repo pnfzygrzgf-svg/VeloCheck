@@ -7,7 +7,7 @@ import { avBreiteErmitteln, avBreiteUebernehmen, avNachladenUebernehmen } from '
 import { FeldQuellen } from './FeldQuellen'
 import { ladeVelozaehlungen } from './velozaehlung'
 import { fallText, fallLesen, abschnitteAktualisieren, type Fall } from './fallDatei'
-import { fallGemerkt, fallMerken, fallVergessen, hatEingaben } from './fallMerken'
+import { fallGemerkt, fallMerken, fallSichern, fallVergessen, FALL_DEFEKT_SCHLUESSEL, hatEingaben } from './fallMerken'
 import { bundesquellen } from './bundesquellen'
 import { E5Abschnitt, DatenFeldVorschlaege } from './E5Abschnitt'
 import { orteFuer, standardText, type Suchgebiet } from './gebiet'
@@ -2172,7 +2172,13 @@ export default function App() {
     const ohneFall = () => { merkenBereit.current = true; ortBehalten.current = false }
     if (!text) { ohneFall(); return }
     let f: Fall
-    try { f = fallLesen(text) } catch { fallVergessen(); ohneFall(); return }
+    // Codeprüfung 16.11.2026 (VC5): ein ungültiger gemerkter Fall wird nicht mehr still gelöscht, sondern unter einem eigenen Schlüssel
+    // gesichert und gemeldet (der Text lässt sich dort herauskopieren); erst dann wird der Platz frei
+    try { f = fallLesen(text) } catch (err) {
+      fallSichern(text); fallVergessen(); ohneFall()
+      setMsg(`Die letzten Eingaben aus diesem Browser liessen sich nicht laden (${(err as Error).message}). Sie sind im Speicher des Browsers unter «${FALL_DEFEKT_SCHLUESSEL}» gesichert.`, 'info')
+      return
+    }
     // Link aus einem anderen Rechner, nur geladene Segmente ohne Eingaben: nichts, was es zurückzuholen gäbe; die Karte bleibt leer
     if (UEBERGABE?.ort && !hatEingaben(f.sections)) { ohneFall(); return }
     ansichtVomFall(f)
@@ -2729,7 +2735,7 @@ export default function App() {
       const netz = await netzLaden
       setSections(prev => prev.map(x => {
         if (x.id !== secId) return x
-        let neu: Section = { ...x, trottoirQuelle:'av', trottoir: { a: tr.rechts ?? NaN, b: tr.links ?? NaN,
+        let neu: Section = { ...x, trottoirQuelle:'av', trottoir: { a: tr.rechts === undefined ? (x.trottoir?.a ?? NaN) : (tr.rechts ?? NaN), b: tr.links === undefined ? (x.trottoir?.b ?? NaN) : (tr.links ?? NaN),
           ...(pt.rechts && tr.rechts != null ? { parkA: true } : {}), ...(pt.links && tr.links != null ? { parkB: true } : {}),
           ...(tr.gruen?.rechts != null ? { gruenA: tr.gruen.rechts } : {}), ...(tr.gruen?.links != null ? { gruenB: tr.gruen.links } : {}) } }
         if (fb) { neu.fahrbahnbreite = Math.round(fb.median * 10) / 10; neu.quelle = { ...x.quelle, fahrbahnbreite: 'av' } }
@@ -2761,8 +2767,8 @@ export default function App() {
         if (neu.aufteilung && netz && fussnetzOptionen(city).includes(netz.netz) && !neu.aufteilung.fussnetz) neu.aufteilung = { ...neu.aufteilung, fussnetz: netz.netz, fussnetzQuelle: 'geoportal' }
         return neu
       }))
-      const trText = (m: number | null, g?: number | null) => (m != null ? `${numDE(m, 2)} m${g != null ? ` hinter einem Grünstreifen von ${numDE(g, 2)} m` : ''}` : 'keines')
-      const aufTr = (ja: boolean, m: number | null) => (ja && m != null ? ' (mit Parkierung auf Trottoirniveau)' : '')
+      const trText = (m: number | null | undefined, g?: number | null) => (m != null ? `${numDE(m, 2)} m${g != null ? ` hinter einem Grünstreifen von ${numDE(g, 2)} m` : ''}` : m === undefined ? 'nicht messbar' : 'keines')
+      const aufTr = (ja: boolean, m: number | null | undefined) => (ja && m != null ? ' (mit Parkierung auf Trottoirniveau)' : '')
       // Längsparkierung am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): erfasste Feldtiefe und angesetzte Breite nach der Parkregel
       const pText = (x?: { tiefe: number; art: string; winkel?: number; angenommen?: boolean; angesetzt?: number }, seite?: string) => (x && x.art !== 'laengs'
         ? ` · Parkierung Seite ${seite} ${x.art === 'schraeg' ? `schräg${x.winkel ? ` ${x.winkel}°` : ''}` : x.art === 'quer' ? 'senkrecht' : 'schräg oder senkrecht'} ${numDE(x.tiefe, 2)} m${x.angenommen ? ' (angenommen)' : ''}`
@@ -2992,6 +2998,11 @@ export default function App() {
       // seit 14.11.2026 über handSetzen: hat das Segment einen Querschnitt von heute von Hand, geht der Wert in dessen Element (K3a)
       const wert = aufZentimeter(m.ergebnis.breite), w = m.segment.way
       const insel = c.hand?.insel ?? { breite: 2, laenge: 10 }
+      // Codeprüfung 16.11.2026 (VC5): dieselben Grenzen wie die Fall-Datei (fallDatei.handGueltig); sonst liess sich der Fall danach nicht laden
+      const [min, max, text] = m.segment.ziel === 'breite' ? [0, 10, 'Breite 0 bis 10 m'] : m.segment.ziel === 'trottoir' ? [0, 20, 'Trottoir 0 bis 20 m']
+        : m.segment.ziel === 'inselBreite' ? [0.01, 12, 'Inselbreite über 0 bis 12 m'] : [1, 60, 'Insellänge 1 bis 60 m']
+      const pruef = m.segment.ziel === 'inselLaenge' ? Math.round(wert) : wert
+      if (!(pruef >= min && pruef <= max)) { setMessung(null); setMsg(`${numDE(wert, 2)} m gemessen, nicht übernommen: ${text}.`, 'info'); return }
       const patch: Partial<SegmentHand> = m.segment.ziel === 'breite' ? { breite: { [w]: wert }, breiteGemessen: { ...(c.hand?.breiteGemessen ?? {}), [w]: true } }
         : m.segment.ziel === 'trottoir' ? { trottoir: { [w]: wert } }
         : { insel: m.segment.ziel === 'inselBreite' ? { ...insel, breite: wert } : { ...insel, laenge: Math.round(wert) } }
@@ -3463,7 +3474,7 @@ export default function App() {
     })
     if (!inStrecke.has(id)) { candsRef.current = neueCands; setCands(neueCands); return }
     undoMerken(undo)
-    const r = abschnitteNeuBilden(sectionsRef.current, neueCands, city)
+    const r = abschnitteNeuBilden(sectionsRef.current, neueCands, city, candsRef.current)
     setCands(neueCands)
     candsRef.current = neueCands
     // Insel des Abschnitts mit den neuen Handwerten, wo die AV schon geladen ist
@@ -3560,7 +3571,10 @@ export default function App() {
     for (const s of sections) {
       const ids = s.candIds ?? []
       if (!ids.length || !planTab.has(s.id) || zuSec.has(s.id) || !s.aufteilung || s.heuteBestaetigt) continue
-      if (ids.every(id => segmentAv.has(id))) continue
+      // VC23 (Codeprüfung 16.11.2026): auch wenn die AV je Segment vollständig ist, aber dem Abschnitt die Werte der AV fehlen (nach einer
+      // Neubildung mit anderen Segmenten); die Kennung mit den Segmenten verhindert ein wiederholtes Laden
+      const avFehlt = s.quelle.fahrbahnbreite !== 'av' && s.trottoirQuelle == null && s.parkTiefe === undefined
+      if (ids.every(id => segmentAv.has(id)) && !avFehlt) continue
       const key = `${s.id}:${ids.join(',')}`
       if (segmentAvAngefordert.current.has(key)) continue
       segmentAvAngefordert.current.add(key)
@@ -3586,7 +3600,7 @@ export default function App() {
     // Abschnitts, in dem es aufgeht. Vorher baute der Knopf leere Abschnitte: an der Laubeggstrasse war Tempo 30 von Hand nach dem
     // Dazuwählen des zweiten Ways wieder 50. Beim ersten Übernehmen (noch keine Abschnitte von der Karte) wie bisher.
     const bisher = sectionsRef.current.some(s => s.candIds?.length)
-    const r = bisher ? abschnitteNeuBilden(sectionsRef.current, mit, city) : null
+    const r = bisher ? abschnitteNeuBilden(sectionsRef.current, mit, city, cands) : null
     const gebildet = r ? r.sections.map(s => {
       const fl = s.candIds?.length ? avCacheRef.current.get(s.candIds.join(',')) : undefined
       return fl ? { ...s, mittelinsel: inselAbschnitt(s, fl) } : s
@@ -3832,7 +3846,7 @@ export default function App() {
               if(generation!==datenGeneration())break
               const fb=avBreiteErmitteln(avAchsen(s,true),av.flaechen,hsi,inselAbschnitt(s,av.flaechen),osmFuer(s)),tr=s.trottoirQuelle==='av'?trottoirbreitenAv(avAchsen(s,true),av.flaechen,bordkanten(av.flaechen),{},osmFuer(s)):null
               setSections(prev=>prev.map(x=>x.id!==s.id?x:{...avNachladenUebernehmen(x,fb,city,velostrasseNachfuehren),
-                ...(tr&&x.trottoirQuelle==='av'?{trottoir:{...x.trottoir,a:tr.rechts??NaN,b:tr.links??NaN}}:{})
+                ...(tr&&x.trottoirQuelle==='av'?{trottoir:{...x.trottoir,a:tr.rechts===undefined?(x.trottoir?.a??NaN):(tr.rechts??NaN),b:tr.links===undefined?(x.trottoir?.b??NaN):(tr.links??NaN)}}:{})
               }))
             }
           } catch { /* Die Quelle meldet den Abruffehler; eigene Werte bleiben erhalten. */ } }

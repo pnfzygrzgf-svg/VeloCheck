@@ -181,3 +181,40 @@ describe('Codeprüfung 16.11.2026: Seite A bei «Seiten tauschen» und Neubildun
     expect(zg.sec.peilungA).toBe(tausch(z.sec).peilungA)
   })
 })
+
+// Codeprüfung 16.11.2026 (VC6, VC23)
+describe('Neubildung mit den Segmenten vor der Änderung', () => {
+  const basis = (extra: Partial<Cand> = {}) => cand(1, 0, 200, { ist: 'Radstreifen', bern: { speed: 50, dtv: 8000, dtvGeprueft: true, routentyp: 'Velohauptroute', oevHalt: true, oevBus: true, busPerH: 6 }, ...extra })
+  const schritt = (alt: ReturnType<typeof candsToSections>, vorher: Cand, nachher: Cand) => abschnitteNeuBilden(alt, [nachher], 'bern', [vorher]).sections
+  it('VC6: zweite Messung, zweiter Haltestellentyp und zurückgenommene Handwerte kommen im Abschnitt an', () => {
+    const c0 = basis(), c1 = basis({ hand: { breite: { rechts: 1.5 }, breiteGemessen: { rechts: true } } }), c2 = basis({ hand: { breite: { rechts: 1.8 }, breiteGemessen: { rechts: true } } })
+    let s = schritt(candsToSections([c0], 'bern'), c0, c1)
+    s = schritt(s, c1, c2)
+    expect(s[0].breite).toBe(1.8)
+    const k = basis({ hand: { haltestellentyp: { rechts: 'Kaphaltestelle' } } }), i = basis({ hand: { haltestellentyp: { rechts: 'Inselhaltestelle' } } })
+    let h = schritt(candsToSections([c0], 'bern'), c0, k)
+    h = schritt(h, k, i)
+    expect(h[0].haltestellentyp).toBe('Inselhaltestelle')
+    h = schritt(h, i, c0)
+    expect(h[0].haltestellentyp).toBe('keine')
+    const t = basis({ hand: { speed: 30 } })
+    let e = schritt(candsToSections([c0], 'bern'), c0, t)
+    expect(e[0].speed).toBe(30)
+    e = schritt(e, t, c0)
+    expect([e[0].speed, e[0].quelle.speed]).toEqual([50, 'amtlich'])
+  })
+  it('VC6: eine Eingabe am Abschnitt bleibt', () => {
+    const c0 = basis()
+    const s = candsToSections([c0], 'bern').map(x => ({ ...x, speed: 30, quelle: { ...x.quelle, speed: 'manuell' as const } }))
+    const c1 = basis({ hand: { ist: { rechts: 'Mischverkehr' } } })
+    expect(schritt(s, c0, c1)[0].speed).toBe(30)
+  })
+  it('VC23: gleiche Segmente → die Werte der AV des Trägers bleiben', () => {
+    const c0 = basis()
+    const s = candsToSections([c0], 'bern').map(x => ({ ...x, fahrbahnbreite: 9.4, quelle: { ...x.quelle, fahrbahnbreite: 'av' as const }, trottoirQuelle: 'av' as const,
+      trottoir: { a: 2.5, b: 3, wegB: true }, parkTiefe: { a: { tiefe: 5, anordnung: 'schraeg' } } as never }))
+    const n = schritt(s, c0, basis({ hand: { speed: 30 } }))[0]
+    expect([n.fahrbahnbreite, n.quelle.fahrbahnbreite, n.trottoirQuelle, n.trottoir?.wegB]).toEqual([9.4, 'av', 'av', true])
+    expect(n.parkTiefe).toEqual(s[0].parkTiefe)
+  })
+})

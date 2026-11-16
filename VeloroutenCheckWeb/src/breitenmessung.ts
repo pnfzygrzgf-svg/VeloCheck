@@ -289,7 +289,8 @@ const GRUEN_ARTEN = ['Gartenanlage', 'uebrige_humusierte', 'Acker_Wiese_Weide']
 // (Schwarzenburgstrasse 1568298241): zählt zum Trottoir
 const BANKETT_MAX_M = 1.5
 
-export interface Trottoirbreiten { links: number | null; rechts: number | null; gruen?: { links: number | null; rechts: number | null } }
+// links/rechts: Breite [m], null = kein Trottoir, undefined = nicht messbar (zu wenige Strahlen; Codeprüfung 16.11.2026, VC16)
+export interface Trottoirbreiten { links: number | null | undefined; rechts: number | null | undefined; gruen?: { links: number | null; rechts: number | null } }
 // Strahl ab dem Bord je Seite (seit 13.11.2026, Plan AV-Geometrie A3): Bordpunkt und Richtung nach aussen (Einheitsvektor); null =
 // an diesem Querschnitt kein Bord der Seite (zählt nicht). Bisher immer quer zur OSM-Achse (querschnitte, bisBord); aus dem
 // Bordmodell (messquerschnitt.trottoirStrahlen) senkrecht zum gemessenen Bord der Seite.
@@ -384,7 +385,9 @@ export function trottoirbreiten(achsen: P[][], flaechen: AvFlaeche[], kanten: Ka
     }
   }
   const gilt = (s: { n: number }, anzahl: number) => anzahl >= 3 && anzahl >= TROTTOIR_ANTEIL * s.n
-  const wert = (s: typeof seite.links): { tr: number | null; gr: number | null } => {
+  const wert = (s: typeof seite.links): { tr: number | null | undefined; gr: number | null } => {
+    // VC16: zu wenige Strahlen (kurzes Segment): nicht messbar statt «kein Trottoir»; der Aufrufer nimmt dann den Wert des Abschnitts
+    if (s.n < 3) return { tr: undefined, gr: null }
     const alle = s.werte.length + s.mitGruen.length
     if (s.mitGruen.length && gilt(s, alle) && s.mitGruen.length >= TROTTOIR_ANTEIL * alle)
       return { tr: median(s.mitGruen.map(x => x[0])), gr: median(s.mitGruen.map(x => x[1])) }

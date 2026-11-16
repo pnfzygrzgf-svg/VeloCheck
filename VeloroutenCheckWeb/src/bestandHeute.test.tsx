@@ -122,7 +122,7 @@ describe('Tabelle und Querschnitt sind dieselben Daten', () => {
     expect(tr.trottoir).toEqual({ links: null })
     expect(handWirksam(tr).hand?.trottoir).toEqual({ links: null, rechts: 3 })
     const sp = handSetzen(hand0, { spuren: { vor: ['links', 'geradeaus'] } }, ctx)!
-    expect(sp.querschnitt!.teile.filter(x => x.art === 'Fahrspur').map(x => [x.richtung ?? '', x.markierung ?? ''])).toEqual([['', ''], ['', 'links'], ['A', 'geradeaus']])
+    expect(sp.querschnitt!.teile.filter(x => x.art === 'Fahrspur').map(x => [x.richtung ?? '', x.markierung ?? ''])).toEqual([['B', ''], ['A', 'links'], ['A', 'geradeaus']])   // VC19: Richtung festgeschrieben
     expect(werteAusQuerschnitt(sp.querschnitt!).spuren?.vor).toEqual(['links', 'geradeaus'])
     expect(sp.querschnitt!.fahrbahn).toBe(11)
     const mitInsel: SegmentHand = { querschnitt: { ...q0, teile: [...q0.teile.slice(0, 4), t('Mittelinsel', 2), ...q0.teile.slice(4)] } }
@@ -399,5 +399,33 @@ describe('Herkunft der verfügbaren Fahrbahn: eigene Angabe im Querschnitt von H
     const falsch = text.replace(/"fahrbahnQuelle":\s*"av"/, '"fahrbahnQuelle": "xyz"')
     expect(falsch).not.toBe(text)
     expect(() => fallLesen(falsch)).toThrow()
+  })
+})
+
+// Codeprüfung 16.11.2026 (VC17–VC19)
+describe('Querschnitt von Hand: Breite an Haltestelle und Gegenverkehr, Spuren ohne Richtung', () => {
+  const ctx = { stadt: 'bern' as const, routentyp: 'Velohauptroute' as const }
+  const t = (art: Teil['art'], breite: number, extra: Partial<Teil> = {}): Teil => ({ art, breite, ...extra })
+  it('VC17: Breite einer Seite mit Haltestellenelement gilt', () => {
+    const q = { aWay: 'rechts' as const, fahrbahn: 9, seitenraum: 7.1,
+      teile: [t('Trottoir', 2), t('Velostreifen', 1.5), t('Fahrspur', 3, { richtung: 'B' }), t('Fahrspur', 3, { richtung: 'A' }), t('Velostreifen', 1.5), t('Haltestelle', 3.1), t('Trottoir', 2)] }
+    const h = handSetzen({ querschnitt: q }, { breite: { rechts: 1.8 } }, ctx)
+    expect(handWirksam(h).hand?.breite?.rechts).toBe(1.8)
+    expect(handWirksam(h).hand?.ist?.rechts).toBeUndefined()
+  })
+  it('VC18: Velogegenverkehr mit dem Streifen an der Gegenseite behält die Breite', () => {
+    const q = { aWay: 'rechts' as const, fahrbahn: 5, seitenraum: 4, teile: [t('Trottoir', 2), t('Velostreifen', 1.5, { richtung: 'B' }), t('Fahrspur', 3.5), t('Trottoir', 2)] }
+    const ist = { rechts: 'Einbahn Velogegenverkehr mit Markierung' as const }
+    const h = handSetzen({ ist, querschnitt: q }, { breite: { rechts: 1.6 } }, { ...ctx, einbahn: true })
+    expect(h?.breite).toEqual({ rechts: 1.6 })
+    expect(handWirksam(h, undefined, true).hand?.breite?.rechts).toBe(1.6)
+    expect(handWirksam({ ist, querschnitt: q }, undefined, true).hand?.breite?.rechts).toBe(1.5)
+  })
+  it('VC19: mehr Spuren einer Richtung ändern die Gegenrichtung nicht', () => {
+    const q = { aWay: 'rechts' as const, fahrbahn: 6, seitenraum: 4, teile: [t('Trottoir', 2), t('Fahrspur', 3), t('Fahrspur', 3), t('Trottoir', 2)] }
+    const h = handSetzen({ querschnitt: q }, { spuren: { rueck: ['keine', 'keine'] } }, ctx)
+    expect(werteAusQuerschnitt(h!.querschnitt!).spuren).toEqual({ vor: ['keine'], rueck: ['keine', 'keine'] })
+    const park = { ...q, teile: [t('Trottoir', 2), t('Parkierung', 2), t('Sicherheitsstreifen', 0.8), t('Velostreifen', 1.5), t('Fahrspur', 3), t('Fahrspur', 3), t('Trottoir', 2)] }
+    expect(werteAusQuerschnitt(park).spuren).toEqual({ vor: ['keine'], rueck: ['keine'] })
   })
 })

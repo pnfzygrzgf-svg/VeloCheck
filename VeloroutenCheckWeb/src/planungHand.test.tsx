@@ -488,3 +488,13 @@ describe('Abnahmefall Greyerzstrasse: eigene Planung ohne Vorschlag (Fahrspuren 
     expect(konzeptZeile(gleich.aufteilung!, segmentBerichtDaten(gleich, heuteG(gleich), 'bern', undefined, nr))).toBe('Konzept von Hand · gilt wörtlich im Segment · Fehlmass in Segment 1.1')
   })
 })
+
+// Codeprüfung 16.11.2026 (VC13): unberührte Kopie aus einem älteren Fall (Spuren ohne Richtung) gilt als Start
+describe('herkunftVon: ältere Planungen ohne Feld herkunft', () => {
+  it('vergleicht nach Art und Breite', () => {
+    const start = { teile: [{ art: 'Trottoir' as const, breite: 2 }, { art: 'Fahrspur' as const, breite: 4.5, richtung: 'B' as const }, { art: 'Fahrspur' as const, breite: 4.5, richtung: 'A' as const }, { art: 'Trottoir' as const, breite: 2 }] }
+    const alt = { teile: [{ art: 'Trottoir' as const, breite: 2 }, { art: 'Fahrspur' as const, breite: 4.5 }, { art: 'Fahrspur' as const, breite: 4.5 }, { art: 'Trottoir' as const, breite: 2 }] }
+    expect(herkunftVon(alt, start)).toBe('start')
+    expect(herkunftVon({ teile: [...alt.teile.slice(0, 3), { art: 'Trottoir' as const, breite: 2.5 }] }, start)).toBe('hand')
+  })
+})

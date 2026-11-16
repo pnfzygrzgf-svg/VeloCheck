@@ -47,19 +47,30 @@ const seiten = (teile: Teil[]): AB[] => linksDerMitte(teile).map(l => (l ? 'B' :
 // Fahrspuren je Seite in Fahrtrichtung der Seite (von innen nach aussen: Seite A in der Reihenfolge der Teile, Seite B umgekehrt; wie
 // startAufteilung sie aus s.spuren legt). Ohne Richtung: nach der Lage, auf der Einbahn Seite A
 function spurIndizes(teile: Teil[], einbahn: boolean): Record<AB, number[]> {
-  const s = seiten(teile)
+  // Codeprüfung 16.11.2026 (VC19): Spuren ohne Richtung nach ihrer Lage zur Mitte der FAHRSPUREN (nicht der ganzen Fahrbahn: einseitige
+  // Parkierung oder ein Velostreifen verschob sie, und eine Spur von A wurde zu B)
+  const x0: number[] = []
+  { let x = 0; for (const t of teile) { x0.push(x); x += breiteVon(t) } }
+  const spuren = teile.map((_t, i) => i).filter(i => SPUR.has(teile[i].art) && !teile[i].versetzt)
+  const links = spuren.length ? Math.min(...spuren.map(i => x0[i])) : 0
+  const rechts = spuren.length ? Math.max(...spuren.map(i => x0[i] + breiteVon(teile[i]))) : 0
+  const mitte = (links + rechts) / 2
   const ab: Record<AB, number[]> = { A: [], B: [] }
-  teile.forEach((t, i) => {
-    if (!SPUR.has(t.art) || t.versetzt) return
-    const r: AB = t.richtung === 'A' || t.richtung === 'B' ? t.richtung : einbahn ? 'A' : s[i]
+  for (const i of spuren) {
+    const t = teile[i]
+    const r: AB = t.richtung === 'A' || t.richtung === 'B' ? t.richtung : einbahn ? 'A' : x0[i] + breiteVon(t) / 2 < mitte ? 'B' : 'A'
     ab[r].push(i)
-  })
+  }
   return { A: ab.A, B: [...ab.B].reverse() }
 }
 
 // Werte aus den Elementen je Way-Seite (Lesen)
 export interface WerteAusQuerschnitt {
   form: Partial<Record<WaySeite, { ist: IstFuehrungsform; breite: number }>>
+  // Codeprüfung 16.11.2026 (VC17): Breite des Veloelements einer Seite mit Haltestellenelement (die Form bleibt, die Breite gilt)
+  breiteHalt: Partial<Record<WaySeite, number>>
+  // VC18: Breite des Veloelements der anderen Seite (der Streifen des Velogegenverkehrs liegt am Rand der Gegenseite)
+  breiteGegenseite: Partial<Record<WaySeite, number>>
   parken: Record<WaySeite, boolean>
   trottoir: Partial<Record<WaySeite, number>>
   spuren?: { vor: Markierung[]; rueck: Markierung[] }
@@ -67,14 +78,15 @@ export interface WerteAusQuerschnitt {
 }
 export function werteAusQuerschnitt(q: Q, einbahn = false): WerteAusQuerschnitt {
   const teile = q.teile, s = seiten(teile)
-  const aus: WerteAusQuerschnitt = { form: {}, parken: { rechts: false, links: false }, trottoir: {} }
+  const aus: WerteAusQuerschnitt = { form: {}, breiteHalt: {}, breiteGegenseite: {}, parken: { rechts: false, links: false }, trottoir: {} }
   for (const w of ['rechts', 'links'] as const) {
     const seite = seiteDerWay(q, w)
     const meine = teile.filter((_, i) => s[i] === seite)
-    if (!meine.some(t => HALT.has(t.art))) {
-      const f = formJeSeite(teile, seite)
-      if (f) aus.form[w] = { ist: f.ist, breite: f.breite }
-    }
+    const f = formJeSeite(teile, seite)
+    if (!meine.some(t => HALT.has(t.art))) { if (f) aus.form[w] = { ist: f.ist, breite: f.breite } }
+    else if (f && Number.isFinite(f.breite)) aus.breiteHalt[w] = f.breite
+    const g = formJeSeite(teile, seite === 'A' ? 'B' : 'A')
+    if (g && Number.isFinite(g.breite) && veloArt(g.ist) !== null) aus.breiteGegenseite[w] = g.breite
     aus.parken[w] = meine.some(t => t.art === 'Parkierung')
     // äusserstes Trottoir der Seite (vom Rand bis zur ersten Fahrbahnfläche) samt Parkierung auf Trottoirniveau
     for (const i of vomRand(teile.length, seite)) {
@@ -125,8 +137,15 @@ export function handWirksam(hand: SegmentHand | undefined, quelleIst?: (w: WaySe
       h.ist = { ...(h.ist ?? {}), [w]: formVertraeglich(f.ist, hand.ist?.[w] ?? quelleIst?.(w)) }
       aus.add(`ist.${w}`)
       delete bg[w]
-      if (Number.isFinite(f.breite)) { br[w] = f.breite; aus.add(`breite.${w}`) } else delete br[w]
-    }
+      if (Number.isFinite(f.breite)) { br[w] = f.breite; aus.add(`breite.${w}`) }
+      else if (GEGENVERKEHR_FORMEN.includes(h.ist[w]!)) {
+        // VC18: Velogegenverkehr, auf der Seite selbst kein Streifen: der Handwert gilt, sonst der Streifen der Gegenseite
+        if (!Number.isFinite(br[w] as number)) {
+          const g = x.breiteGegenseite[w]
+          if (g !== undefined && h.ist[w] === 'Einbahn Velogegenverkehr mit Markierung') { br[w] = g; aus.add(`breite.${w}`) } else delete br[w]
+        }
+      } else delete br[w]
+    } else if (x.breiteHalt[w] !== undefined) { br[w] = x.breiteHalt[w]!; delete bg[w]; aus.add(`breite.${w}`) }
     h.parken = { ...(h.parken ?? {}), [w]: x.parken[w] }
     aus.add(`parken.${w}`)
     if (x.trottoir[w] !== undefined) { h.trottoir = { ...(h.trottoir ?? {}), [w]: x.trottoir[w]! }; aus.add(`trottoir.${w}`) }
@@ -275,7 +294,10 @@ function trottoirSetzen(teile: Teil[], s: AB, wert: number | null): Teil[] {
 // Spuren einer Richtung (Liste in Fahrtrichtung, von innen nach aussen): Pfeile je Spur; mehr Spuren aussen angefügt (Breite der
 // äussersten), weniger: die äussersten fallen weg (wie die Liste der Tabelle)
 function spurenSetzen(teile0: Teil[], s: AB, liste: Markierung[], ctx: TabellenKontext): Teil[] {
-  let teile = [...teile0]
+  // VC19: vor dem Ändern die Richtung jeder Spur festschreiben, sonst verschob jede eingefügte Spur die Mitte und die Gegenrichtung änderte mit
+  const fest = spurIndizes(teile0, !!ctx.einbahn)
+  let teile = ctx.einbahn ? [...teile0] : teile0.map((t, i) => (SPUR.has(t.art) && !t.versetzt && t.richtung !== 'A' && t.richtung !== 'B'
+    ? { ...t, richtung: (fest.A.includes(i) ? 'A' : 'B') as AB } : t))
   const sp = () => spurIndizes(teile, !!ctx.einbahn)[s]
   while (sp().length > liste.length && sp().length > 0) {
     const xs = sp(), weg = xs[xs.length - 1]
@@ -314,8 +336,16 @@ export function querschnittMitPatch(q: Q, patch: Partial<SegmentHand>, ctx: Tabe
   const ws = (o?: object) => Object.entries(o ?? {}) as [WaySeite, unknown][]
   for (const [w, f] of ws(patch.ist)) if (f) teile = formSetzen(teile, seiteDerWay(q, w), f as IstFuehrungsform, ctx)
   if (patch.breite) {
-    for (const [w, b] of ws(patch.breite)) if (typeof b === 'number' && Number.isFinite(b)) teile = breiteSetzen(teile, seiteDerWay(q, w), b)
-    delete rest.breite; delete rest.breiteGemessen
+    // VC18: eine Seite ohne Veloelement (Velogegenverkehr mit dem Streifen am Rand der Gegenseite) behält die Breite von Hand
+    const bleibt: Partial<Record<WaySeite, number>> = {}
+    for (const [w, b] of ws(patch.breite)) {
+      if (typeof b !== 'number' || !Number.isFinite(b)) continue
+      const s = seiteDerWay(q, w)
+      if (veloStelle(teile, s).i < 0) bleibt[w] = b
+      else teile = breiteSetzen(teile, s, b)
+    }
+    if (Object.keys(bleibt).length) rest.breite = bleibt; else delete rest.breite
+    delete rest.breiteGemessen
   }
   if (patch.parken) {
     for (const [w, ja] of ws(patch.parken)) if (typeof ja === 'boolean') teile = parkenSetzen(teile, seiteDerWay(q, w), ja, ctx)

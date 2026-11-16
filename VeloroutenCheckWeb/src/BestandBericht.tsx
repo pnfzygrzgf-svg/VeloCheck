@@ -20,6 +20,7 @@ import { formAnzeige } from './fuehrungsform'
 import { PFEIL_KURZ } from './ebenen'
 import { PARK_SCHWELLE } from './parkierung'
 import { inselMitHand } from './segmentwerte'
+import { handWirksam } from './querschnittHand'
 import { QUERUNG_TEXT } from './bestandOsm'
 import { parkFeldJeSeite } from './aufteilung'
 import { parkMassText } from './parkAmBord'
@@ -154,7 +155,8 @@ export default function BestandBericht({ daten, modus = 'bestand', zeilen, lsa, 
                       <td>{Number.isFinite(s.speed) ? s.speed : '–'}{kz(s.quelle.speed)}</td>
                       <td>{Number.isFinite(s.dtv) ? s.dtv.toLocaleString('de-CH') : '–'}{kz(s.quelle.dtv)}</td>
                       <td>{s.routentyp || '–'}{kz(s.quelle.routentyp)}</td>
-                      <td>{m1(sg?.av?.fahrbahn)} m</td>
+                      {/* Codeprüfung 16.11.2026 (VC20): mit Querschnitt von Hand dessen verfügbare Fahrbahn (wie Segmenttabelle und Plan) */}
+                      <td>{sg?.heuteVonHand && sg.verfuegbar != null && Number.isFinite(sg.verfuegbar) ? `${m2(sg.verfuegbar)} m (H)` : `${m1(sg?.av?.fahrbahn)} m`}</td>
                       <td>{lsaWert == null ? '–' : lsaWert ? `ja${l && h?.lsa == null ? (l.fussgaenger === l.n ? ', Fussgänger' : ', Knoten') : ''}` : 'nein'}{h?.lsa != null ? ' (H)' : ''}</td>
                     </tr>
                   )
@@ -168,14 +170,20 @@ export default function BestandBericht({ daten, modus = 'bestand', zeilen, lsa, 
               </tr></thead>
               <tbody>
                 {zeilen.map(z => {
-                  const s = z.sec, h = z.c.hand, sg = daten.segmente.find(x => x.id === z.c.id), av = sg?.av
+                  const s = z.sec, h0 = z.c.hand, sg = daten.segmente.find(x => x.id === z.c.id), av = sg?.av
                   const einbahn = s.richtung === 'eine', bWay = z.aWay === 'rechts' ? 'links' : 'rechts'
+                  // VC20: Werte von Hand, wie sie gelten (mit Querschnitt von Hand aus seinen Elementen, wie die Segmenttabelle)
+                  const h = handWirksam(h0, undefined, !!z.c.einbahn).hand
                   const parkA = h?.parken?.[z.aWay] ?? ((z.c.bern?.parken?.[z.aWay] ?? 0) >= PARK_SCHWELLE), parkB = h?.parken?.[bWay] ?? ((z.c.bern?.parken?.[bWay] ?? 0) >= PARK_SCHWELLE)
                   const insel = inselMitHand(av?.insel, h?.insel, NaN)
                   const halt = h?.haltestelle ?? (!!h?.haltestellentyp?.rechts || !!h?.haltestellentyp?.links || !!z.c.bern?.oevHalt)
                   const typA = seiteA(s).haltestellentyp, typB = einbahn ? 'keine' : seiteB(s).haltestellentyp
-                  const haltText = (typ: string) => (typ !== 'keine' ? typ : halt ? `ja${z.c.bern?.oevHaltName ? `, ${z.c.bern.oevHaltName}` : ''}` : 'nein')
-                  const tr = (v: number | null | undefined, way: 'rechts' | 'links') => `${v == null ? (av ? 'keines' : '–') : `${m2(v)} m`}${h?.trottoir?.[way] !== undefined ? ' (H)' : ''}`
+                  // VC21: «nein» je Seite (SegmentHand.ohneHaltestelle) wie SegmentTabelle.haltWahl
+                  const haltText = (typ: string, way: 'rechts' | 'links') => (h?.ohneHaltestelle?.[way] ? 'nein (H)' : typ !== 'keine' ? typ : halt ? `ja${z.c.bern?.oevHaltName ? `, ${z.c.bern.oevHaltName}` : ''}` : 'nein')
+                  const tr = (v0: number | null | undefined, way: 'rechts' | 'links') => {
+                    const hv = h?.trottoir?.[way], v = hv !== undefined ? (hv == null || !Number.isFinite(hv) || hv <= 0 ? null : hv) : v0
+                    return `${v == null ? (av || hv !== undefined ? 'keines' : '–') : `${m2(v)} m`}${hv !== undefined ? ' (H)' : ''}`
+                  }
                   // Längsparkierung aus den Parkfeldern am AV-Bord (seit 14.11.2026, Plan AV-Geometrie A4): erfasste Feldtiefe und angesetzte
                   // Breite des Querschnitts von heute dieses Segments
                   const pf = parkFeldJeSeite(sg?.ausgang ?? [])
@@ -187,11 +195,11 @@ export default function BestandBericht({ daten, modus = 'bestand', zeilen, lsa, 
                       <td>{tr(av?.trottoir?.b, bWay)}</td>
                       <td>{parkB ? 'ja' : 'nein'}{h?.parken?.[bWay] != null ? ' (H)' : ''}{feld(pf.B, parkB)}</td>
                       <td>{einbahn ? 'Einbahn' : <>{formAnzeige(seiteB(s).ist) || 'offen'}{kz(s.gegen?.quelle.ist ?? s.quelle.ist)}{Number.isFinite(seiteB(s).breite) ? <><br />{m2(seiteB(s).breite)} m{kz(s.gegen?.quelle.breite ?? s.quelle.breite)}</> : null}</>}</td>
-                      <td>{einbahn ? '–' : haltText(typB)}</td>
+                      <td>{einbahn ? '–' : haltText(typB, bWay)}</td>
                       <td>{einbahn ? '–' : spText(s.spuren?.b)}{!einbahn && h?.spuren ? ' (H)' : ''}</td>
                       <td>{h?.insel !== undefined ? (insel ? `${m2(insel.breite)} × ${insel.laenge} m (H)` : 'keine (H)') : av?.inseln?.length ? av.inseln.map((i, k) => `I${k + 1} ${m2(i.breite)} × ${i.laenge} m`).join(', ') : 'keine'}</td>
                       <td>{spText(s.spuren?.a)}{h?.spuren ? ' (H)' : ''}</td>
-                      <td>{haltText(typA)}</td>
+                      <td>{haltText(typA, z.aWay)}</td>
                       <td>{formAnzeige(seiteA(s).ist) || 'offen'}{kz(s.quelle.ist)}{Number.isFinite(seiteA(s).breite) ? <><br />{m2(seiteA(s).breite)} m{kz(s.quelle.breite)}</> : null}</td>
                       <td>{parkA ? 'ja' : 'nein'}{h?.parken?.[z.aWay] != null ? ' (H)' : ''}{feld(pf.A, parkA)}</td>
                       <td>{tr(av?.trottoir?.a, z.aWay)}</td>

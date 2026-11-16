@@ -89,6 +89,16 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
       breiten: CITIES[city]?.breiten, av: av?.get(z.c.id), einbahn: !!z.c.einbahn }))
   }
   const zahl = (v: string): number | undefined => { const n = Number(v.replace(',', '.').replace(/[’']/g, '')); return v.trim() && Number.isFinite(n) ? n : undefined }
+  // Codeprüfung 16.11.2026 (VC5): dieselben Grenzen wie fallDatei.handGueltig schon bei der Eingabe; ein Wert ausserhalb wird nicht
+  // übernommen, das Feld zeigt den Grund (sonst liess sich der gespeicherte Fall nicht mehr laden). true = in Ordnung
+  const imBereich = (el: HTMLInputElement, n: number | undefined, min: number, max: number, text: string, minOffen = false): boolean => {
+    const ok = n === undefined || (Number.isFinite(n) && (minOffen ? n > min : n >= min) && n <= max)
+    el.setCustomValidity?.(ok ? '' : text)
+    if (!ok) el.reportValidity?.()
+    return ok
+  }
+  // VC14: verglichen wird mit dem angezeigten (gerundeten) Wert; Feld verlassen ohne Änderung setzt nichts
+  const angezeigt = (x: number | null | undefined): number | undefined => (x == null || !Number.isFinite(x) ? undefined : Math.round(x * 100) / 100)
   const bWayVon = (z: SegmentZeile) => (z.aWay === 'rechts' ? 'links' : 'rechts') as 'rechts' | 'links'
   // Je Segment die Grössen, die mehrere Zeilen brauchen (einmal gerechnet)
   const ctx = zeilen.map((z, i) => {
@@ -147,7 +157,9 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     return <>
       <input key={`b${seite}${f.breite}`} defaultValue={Number.isFinite(f.breite) ? String(Math.round(f.breite * 100) / 100).replace('.', ',') : ''} inputMode="decimal" placeholder="m"
              style={{ ...feldStil, width: 44 }} aria-label={`Breite Seite ${seite}, way ${z.c.wayId}`} title="Breite der Führungsform [m]"
-             onBlur={e => { const n = zahl(e.target.value); if (n !== (Number.isFinite(f.breite) ? f.breite : undefined)) setze(z, { breite: { [w]: n } }) }} />
+             onBlur={e => { const n = zahl(e.target.value)
+               if (!imBereich(e.target, n, 0, 10, 'Breite 0 bis 10 m')) return
+               if (n !== angezeigt(f.breite)) setze(z, { breite: { [w]: n } }) }} />
       <Herkunft q={qb} ausQ={c.aus.has(`breite.${w}`)} />
       {onMessen && <button type="button" onClick={() => onMessen(z.c.id, w, 'breite')} title="Am Luftbild messen: ab der Bordsteinkante bis zur angeklickten Markierung; der Wert kommt in dieses Feld" style={knopf} aria-label={`Breite Seite ${seite} messen, way ${z.c.wayId}`}>📏</button>}
     </>
@@ -156,12 +168,13 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     const { z, hw: h, w, wt } = c, way = seite === 'A' ? z.aWay : c.bWay, k = seite === 'A' ? 'a' : 'b', v = wt?.trottoir?.[k]
     const abV = c.ab?.trottoir?.[k]
     return <>
-      <Ab text="" ab={!!wt && weichtAb(v, abV, TROTTOIR_ABWEICHUNG_M)} />
+      <Ab text="" ab={!!wt && v !== undefined && weichtAb(v, abV, TROTTOIR_ABWEICHUNG_M)} />
       <input key={`t${seite}${v}`} defaultValue={v == null ? '' : String(Math.round(v * 100) / 100).replace('.', ',')} inputMode="decimal" placeholder="–" style={{ ...feldStil, width: 40 }}
              aria-label={`Trottoir Seite ${seite}, way ${z.c.wayId}`} title={`Trottoirbreite Seite ${seite} [m] aus der AV${abV != null ? `; Abschnitt ${m2(abV)} m` : ''}; von Hand ändern oder messen, 0 = kein Trottoir, leer = zurück zur AV`}
              onBlur={e => { const n = e.target.value.trim() === '' ? undefined : zahl(e.target.value)
+               if (!imBereich(e.target, n, 0, 20, 'Trottoir 0 bis 20 m')) return
                if (n === undefined) { if (h?.trottoir?.[way] !== undefined) setze(z, { trottoir: { [way]: undefined } }) }
-               else if (n != null && n !== (v ?? undefined)) setze(z, { trottoir: { [way]: n > 0 ? n : null } }) }} />
+               else if (n != null && n !== angezeigt(v)) setze(z, { trottoir: { [way]: n > 0 ? n : null } }) }} />
       <Herkunft q={h?.trottoir?.[way] !== undefined ? 'manuell' : w ? 'av' : undefined} ausQ={c.aus.has(`trottoir.${way}`)} />
       {onMessen && <button type="button" onClick={() => onMessen(z.c.id, way, 'trottoir')} title={`Trottoirbreite Seite ${seite} am Luftbild messen (zwei Punkte quer)`} style={knopf} aria-label={`Trottoir Seite ${seite} messen, way ${z.c.wayId}`}>📏</button>}
     </>
@@ -204,9 +217,11 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
               onChange={e => {
                 const v = e.target.value
                 if (v === 'nein') {
+                  // VC15: die Haltestelle am Segment nur ändern, wenn die letzte Seite «nein» wird (sonst löschte haltestelle: undefined
+                  // den Handwert der anderen Seite)
                   const andereOhne = c.einbahn || !!h?.ohneHaltestelle?.[andereWs]
                   setze(z, { haltestellentyp: { [ws]: undefined }, ohneHaltestelle: { [ws]: true },
-                    haltestelle: andereOhne ? (z.c.bern?.oevHalt ? false : undefined) : undefined })
+                    ...(andereOhne ? { haltestelle: z.c.bern?.oevHalt ? false : undefined } : {}) })
                 } else if (v === 'ja') setze(z, { haltestellentyp: { [ws]: undefined }, ohneHaltestelle: { [ws]: undefined }, haltestelle: z.c.bern?.oevHalt ? undefined : true })
                 else setze(z, { haltestellentyp: { [ws]: v as Haltestellentyp }, ohneHaltestelle: { [ws]: undefined }, haltestelle: z.c.bern?.oevHalt ? undefined : true })
               }}>
@@ -274,9 +289,11 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
       <Herkunft q={h?.insel !== undefined ? 'manuell' : w ? 'av' : undefined} ausQ={!!c.q?.teile.some(t => t.art === 'Mittelinsel')} />
       {h?.insel && <>
         <input key={`ib${h.insel.breite}`} defaultValue={String(h.insel.breite).replace('.', ',')} inputMode="decimal" style={{ ...feldStil, width: 36 }} aria-label={`Inselbreite, way ${z.c.wayId}`} title="Breite [m]"
-               onBlur={e => { const n = zahl(e.target.value); if (n != null && n > 0 && n !== h.insel!.breite) setze(z, { insel: { ...h.insel!, breite: n } }) }} />×
+               onBlur={e => { const n = zahl(e.target.value); if (!imBereich(e.target, n, 0, 12, 'Inselbreite über 0 bis 12 m', true)) return
+                 if (n != null && n > 0 && n !== h.insel!.breite) setze(z, { insel: { ...h.insel!, breite: n } }) }} />×
         <input key={`il${h.insel.laenge}`} defaultValue={String(h.insel.laenge)} inputMode="numeric" style={{ ...feldStil, width: 32 }} aria-label={`Insellänge, way ${z.c.wayId}`} title="Länge [m]"
-               onBlur={e => { const n = zahl(e.target.value); if (n != null && n > 0 && n !== h.insel!.laenge) setze(z, { insel: { ...h.insel!, laenge: Math.round(n) } }) }} />m
+               onBlur={e => { const n = zahl(e.target.value); if (!imBereich(e.target, n == null ? n : Math.round(n), 1, 60, 'Insellänge 1 bis 60 m')) return
+                 if (n != null && n > 0 && Math.round(n) !== h.insel!.laenge) setze(z, { insel: { ...h.insel!, laenge: Math.round(n) } }) }} />m
         {onMessen && <><button type="button" onClick={() => onMessen(z.c.id, z.aWay, 'inselBreite')} title="Inselbreite am Luftbild messen (zwei Punkte quer)" style={knopf} aria-label={`Inselbreite messen, way ${z.c.wayId}`}>📏↕</button>
           <button type="button" onClick={() => onMessen(z.c.id, z.aWay, 'inselLaenge')} title="Insellänge am Luftbild messen (zwei Punkte längs)" style={knopf} aria-label={`Insellänge messen, way ${z.c.wayId}`}>📏↔</button></>}
       </>}
@@ -298,7 +315,9 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     const { z, s } = c, v = s[feldName]
     return <>
       <input key={`${feldName}${v}`} defaultValue={Number.isFinite(v) ? String(v) : ''} inputMode="numeric" style={{ ...feldStil, width: feldName === 'dtv' ? 58 : 40 }}
-             aria-label={`${feldName === 'speed' ? 'Tempo' : 'DTV'}, way ${z.c.wayId}`} onBlur={e => { const n = zahl(e.target.value); if (n !== (Number.isFinite(v) ? v : undefined)) setze(z, { [feldName]: n }) }} />
+             aria-label={`${feldName === 'speed' ? 'Tempo' : 'DTV'}, way ${z.c.wayId}`} onBlur={e => { const n = zahl(e.target.value)
+               if (feldName === 'speed' ? !imBereich(e.target, n, 0, 130, 'Tempo über 0 bis 130 km/h', true) : !imBereich(e.target, n, 0, 1e7, 'DTV ab 0')) return
+               if (n !== (Number.isFinite(v) ? v : undefined)) setze(z, { [feldName]: n }) }} />
       <Herkunft q={s.quelle[feldName]} />
     </>
   }

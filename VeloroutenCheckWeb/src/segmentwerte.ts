@@ -34,7 +34,7 @@ export interface SegmentAv {
   // Trottoir je Seite [m], null = keines. Seit 12.11.2026 (E8b) auch je Segment: gruenA/B Grünstreifen zwischen Fahrbahn und
   // Trottoir [m] (null = keiner; trottoirbreiten), parkA/B Parkierung der Seite auf der Trottoirfläche (parkierungAufTrottoir,
   // nur wenn segmentWerteAlle die Parkfelder bekommt). Fehlt ein Feld (undefined), gilt in segmentSection der Wert des Abschnitts.
-  trottoir?: { a: number | null; b: number | null; gruenA?: number | null; gruenB?: number | null; parkA?: boolean; parkB?: boolean }
+  trottoir?: { a: number | null | undefined; b: number | null | undefined; gruenA?: number | null; gruenB?: number | null; parkA?: boolean; parkB?: boolean }   // undefined = nicht messbar (VC16)
   insel?: (Mittelinsel & { grenze?: boolean }) | null   // Mittelinsel am Segment (längste, anzahl = alle am Segment), null = keine;
                                                          // grenze: sie liegt über der Grenze zum Nachbarsegment und zählt für beide
   inseln?: (Mittelinsel & { c: P; grenze?: boolean; frei?: InselFreiAB; station?: number })[]   // ALLE Inseln am Segment in Streckenrichtung mit Schwerpunkt (LV95): Tabelle «I1, I2», Karte, Plan (seit 12.11.2026)
@@ -62,17 +62,25 @@ export interface SegmentAv {
 // wie für den Abschnitt (Neubrückstrasse). Ohne park bleiben parkA/B offen (Abschnittswert).
 export function segmentWerteAlle(achsen: P[][], flaechen: AvFlaeche[], kanten: Kante[] = bordkanten(flaechen),
   park?: Parameters<typeof parkierungTiefe>[1], osm: MessOsm | null = null): SegmentAv[] {
-  // zusammenhängende Achse und die Stationierung (Lage entlang der Strecke) der Segmentgrenzen
-  const gesamt: P[] = [], grenzen: number[] = [0]
+  // zusammenhängende Achse und die Stationierung (Lage entlang der Strecke) der Segmentgrenzen. Codeprüfung 16.11.2026 (VC3): wie
+  // bestand.abwicklung: läuft Seite A gegen die Streckenrichtung (Einbahn), sind die Segmente einzeln gedreht, ihre Reihenfolge aber die
+  // der Strecke; dann in umgekehrter Reihenfolge verketten, sonst sprang die Achse zwischen den Segmenten (Station 224 m in 100 m)
+  const dd = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const l0 = achsen[0], l1 = achsen[1]
+  const umgekehrt = !!l0 && !!l1 && l0.length > 0 && l1.length > 0 && dd(l0[l0.length - 1], l1[0]) > dd(l0[0], l1[l1.length - 1])
+  const folge = achsen.map((_, j) => j)
+  if (umgekehrt) folge.reverse()
+  const gesamt: P[] = [], bereich: [number, number][] = achsen.map(() => [0, 0])
   let st = 0
-  for (const l of achsen) {
-    for (const p of l) {
+  for (const j of folge) {
+    const s0 = st
+    for (const p of achsen[j]) {
       const e = gesamt[gesamt.length - 1]
       if (!e) { gesamt.push(p); continue }
       const d = Math.hypot(e[0] - p[0], e[1] - p[1])
       if (d > 0.05) { gesamt.push(p); st += d }
     }
-    grenzen.push(st)
+    bereich[j] = [s0, st]
   }
   // Messung am Bord für den ganzen Abschnitt (seit 13.11.2026, A3); die Inseln messen ihre freie Breite bis zum gemessenen Bord
   const mess = messungAbschnitt(achsen, flaechen, osm)
@@ -98,17 +106,19 @@ export function segmentWerteAlle(achsen: P[][], flaechen: AvFlaeche[], kanten: K
   const je = achsen.map(() => [] as (Mittelinsel & { c: P; s: number; grenze?: boolean; frei: InselFreiAB; station: number })[])
   for (const i of inseln) {
     const s = station(i.c), von = s - i.laenge / 2, bis = s + i.laenge / 2
-    const treffer = achsen.map((_, j) => j).filter(j => Math.min(bis, grenzen[j + 1]) - Math.max(von, grenzen[j]) >= 1)   // mindestens 1 m im Segment
-    const ziel = treffer.length ? treffer : [achsen.map((_, j) => j).reduce((b, j) => (Math.abs(s - (grenzen[j] + grenzen[j + 1]) / 2) < Math.abs(s - (grenzen[b] + grenzen[b + 1]) / 2) ? j : b), 0)]
+    const treffer = achsen.map((_, j) => j).filter(j => Math.min(bis, bereich[j][1]) - Math.max(von, bereich[j][0]) >= 1)   // mindestens 1 m im Segment
+    const mitte = (j: number) => (bereich[j][0] + bereich[j][1]) / 2
+    const ziel = treffer.length ? treffer : [achsen.map((_, j) => j).reduce((b, j) => (Math.abs(s - mitte(j)) < Math.abs(s - mitte(b)) ? j : b), 0)]
     // Seite A rechts der Achse, B links (seit 14.11.2026)
     const frei: InselFreiAB = { a: i.frei.rechts, b: i.frei.links, n: i.frei.n }
-    for (const j of ziel) je[j].push({ ...i, s, frei, station: Math.round(Math.min(grenzen[j + 1] - grenzen[j], Math.max(0, s - grenzen[j]))),
+    for (const j of ziel) je[j].push({ ...i, s, frei, station: Math.round(Math.min(bereich[j][1] - bereich[j][0], Math.max(0, s - bereich[j][0]))),
       ...(ziel.length > 1 ? { grenze: true } : {}) })
   }
   // Lage je Segment wie in markierungenAbschnitt: Punkte aller Achsen hintereinander, Länge aufsummiert (ohne Ausdünnen)
-  const lagen: number[] = [0]
+  // (VC3: in derselben Folge wie die Achse verkettet, je Segment von – bis)
+  const lagen: [number, number][] = achsen.map(() => [0, 0])
   { let sum = 0, vorher: P | undefined
-    for (const l of achsen) { for (const p of l) { if (vorher) sum += Math.hypot(p[0] - vorher[0], p[1] - vorher[1]); vorher = p }; lagen.push(Math.round(sum * 10) / 10) } }
+    for (const j of folge) { const s0 = Math.round(sum * 10) / 10; for (const p of achsen[j]) { if (vorher) sum += Math.hypot(p[0] - vorher[0], p[1] - vorher[1]); vorher = p }; lagen[j] = [s0, Math.round(sum * 10) / 10] } }
   return achsen.map((l, j) => {
     // am Bord (Messquerschnitte des Segments, Grenzstationen in beiden), sonst quer zur OSM-Achse wie bisher
     const b = bereichMess(l)
@@ -129,7 +139,7 @@ export function segmentWerteAlle(achsen: P[][], flaechen: AvFlaeche[], kanten: K
         ...(fb.minS != null ? { fahrbahnMinS: Math.round(fb.minS) } : {}), fahrbahnMessung: 'osm' as const } : {}),
       trottoir: { a: tr.rechts, b: tr.links, gruenA: tr.gruen?.rechts ?? null, gruenB: tr.gruen?.links ?? null,
         ...(pt ? { parkA: pt.rechts && tr.rechts != null, parkB: pt.links && tr.links != null } : {}) },
-      lage: { s0: lagen[j], s1: lagen[j + 1] },
+      lage: { s0: lagen[j][0], s1: lagen[j][1] },
       ...(tiefe && (tiefe.links || tiefe.rechts) ? { park: { ...(tiefe.rechts ? { a: tiefe.rechts } : {}), ...(tiefe.links ? { b: tiefe.links } : {}) } } : {}),
       insel: laengste ? { ...(ohneLage as Mittelinsel & { grenze?: boolean }), anzahl: liste.length } : null,
       ...(liste.length ? { inseln: liste } : {}),

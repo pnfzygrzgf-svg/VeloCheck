@@ -225,7 +225,12 @@ export function bedarf(form: IstFuehrungsform, e: Eingaben, stufe: Stufe, kern: 
   if (ein) teile.push({ n: 1, name: 'Fahrspur', breite: mv })
   else if (form !== RW && kern && !e.tram) teile.push({ n: 1, name: 'Kernfahrbahn', breite: mv })
   else teile.push({ n: 2, name: 'Fahrspur', breite: r2(mv / 2) })
-  return { summe: r2(mv + velo + trennung + parkFbBreite(e) + sicherheit), velo, miv: mv, teile }
+  // Codeprüfung 16.11.2026 (VC10): Fahrspuren über eine je Richtung hinaus (Abbiegespuren, ohne die aufgehobenen) wie konzeptPasst; vorher
+  // passte eine Variante ohne «Abbiegespur aufheben», und die Planung teilte die Mitte auf drei Spuren zu 2,00 m auf
+  const zusatz = kern ? 0 : spurenZusatz(e)
+  if (zusatz) teile.push({ n: zusatz, name: 'zusätzliche Fahrspur', breite: e.m.mivEinbahn })
+  const mvAlle = r2(mv + zusatz * e.m.mivEinbahn)
+  return { summe: r2(mvAlle + velo + trennung + parkFbBreite(e) + sicherheit), velo, miv: mvAlle, teile }
 }
 // «2 × Velostreifen 1,80 + 2 × Fahrspur 3,00» (Breiten mit zwei Stellen, ohne «m»)
 export const bedarfText = (teile: BedarfTeil[]): string =>
@@ -1129,7 +1134,17 @@ export function aufteilungAusVorschlag(base: Section, a0: Aufteilung, v: Vorschl
   const randA = hsTeile.A ? [...hsTeile.A].reverse() : [...gruenAusAv(base.trottoir?.gruenA), ...trottoir(trA)]
   const teile = [...randB, ...links, ...kern, ...rechts, ...randA]
   const hsTyp = k.hsUmbau?.length ? { haltestellentyp: { ...a0.haltestellentyp, ...Object.fromEntries(k.hsUmbau.map(s => [s, HS_UMFAHRUNG])) } } : {}
-  return { ...a0, ...hsTyp, fahrbahn: fb0, teile,
+  // VC7: Form und Breite der Variante auf den Umbauseiten (ausserhalb der Haltestelle)
+  const formUmbau: NonNullable<Aufteilung['formUmbau']> = {}
+  for (const s of k.hsUmbau ?? []) {
+    const f = s === 'B' && k.einbahn ? null : formVon(k, s)
+    if (!f) continue
+    const an = k.annahme?.[s]
+    const b = f === MISCH ? null : k.breite[s] ?? (an && an.form === f ? an.breite : undefined) ?? q?.ersatz ?? null
+    formUmbau[s] = { ist: f, breite: b }
+  }
+  const { formUmbau: _alt, ...a1 } = a0
+  return { ...a1, ...hsTyp, ...(Object.keys(formUmbau).length ? { formUmbau } : {}), fahrbahn: fb0, teile,
     ...(k.kmh != null && k.kmh !== base.speed ? { tempo: k.kmh } : { tempo: undefined }),
     vorschlag: `${v.text}${randstein ? ' (mit Randsteinanpassung)' : ''}` }
 }

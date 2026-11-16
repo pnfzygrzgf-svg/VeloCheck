@@ -125,14 +125,20 @@ export interface Teil { art: TeilArt; breite: number; bild?: Bild; markierung?: 
 export type PlanHerkunft = 'start' | 'vorschlag' | 'hand'
 export const PLAN_HERKUNFT: readonly PlanHerkunft[] = ['start', 'vorschlag', 'hand']
 export interface Aufteilung { fahrbahn: number; teile: Teil[]; seitenraum?: number; fussnetz?: FussNetz; fussnetzQuelle?: 'geoportal'
-  tempo?: number; vorschlag?: string; haltestellentyp?: Partial<Record<'A' | 'B', Haltestellentyp>>; herkunft?: PlanHerkunft }
+  tempo?: number; vorschlag?: string; haltestellentyp?: Partial<Record<'A' | 'B', Haltestellentyp>>; herkunft?: PlanHerkunft
+  // Codeprüfung 16.11.2026 (VC7): Form der Variante auf einer Seite mit umgebauter Haltestelle (die Teile zeigen dort den Querschnitt an
+  // der Haltestelle, nicht die Führungsform ausserhalb); segmentplanung.konzeptVon liest sie
+  formUmbau?: Partial<Record<'A' | 'B', { ist: IstFuehrungsform; breite: number | null }>> }
 // Zustand einer Planung (seit 14.11.2026): das Feld herkunft, sonst (ältere Daten) 'vorschlag', wenn ein Vorschlag übernommen ist,
 // 'start', wenn die Elemente denen des Starts gleichen (start: Musterquerschnitt, segmentplanung.musterStart bzw. musterAufteilung),
 // sonst 'hand'. Ohne start zählt der Vergleich nicht (dann 'hand').
 export function herkunftVon(a: Pick<Aufteilung, 'teile' | 'vorschlag' | 'herkunft'>, start?: Pick<Aufteilung, 'teile'> | null): PlanHerkunft {
   if (a.herkunft && PLAN_HERKUNFT.includes(a.herkunft)) return a.herkunft
   if (a.vorschlag) return 'vorschlag'
-  return start && JSON.stringify(a.teile) === JSON.stringify(start.teile) ? 'start' : 'hand'
+  // Codeprüfung 16.11.2026 (VC13): ältere Daten tolerant nach Art und Breite vergleichen; der Start hat seit f13fa19 Spuren mit
+  // Richtung, die unberührte Kopie aus einem älteren Fall nicht, und galt darum als «Konzept von Hand»
+  const kern = (ts: Teil[]) => JSON.stringify(ts.map(t => [t.art, Number.isFinite(t.breite) ? Math.round(t.breite * 100) : null]))
+  return start && kern(a.teile) === kern(start.teile) ? 'start' : 'hand'
 }
 
 export const TEIL_ARTEN: TeilArt[] = ['Trottoir', 'Haltestelle', 'Gruen', 'Parkierung', 'Veloabstellplatz', 'Parklet', 'Sicherheitsstreifen', 'Velostreifen',

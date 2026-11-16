@@ -18,9 +18,10 @@ import {
 import { numDE } from './csv'
 import { NumberField, UeblicheMasse, selectStyle, kleinKnopfStyle, useMobil, TEIL_FARBE, TeilOptionen, PFEIL_ZEICHEN, PFEIL_NAME } from './ui'
 
-export type ListenHinweis = { text: string; rueck?: Teil[] } | ''
+// ziel: wohin «↩ Rückgängig» schreibt (Codeprüfung 16.11.2026, VC11/VC12): der Hinweis gilt nur, solange die Liste dieses Ziel zeigt
+export type ListenHinweis = { text: string; rueck?: Teil[]; ziel?: string } | ''
 
-export function ElementListe({ teile: L, onTeile, sec, aufteilung, umfeld, rt, breiten, einbahn, rA, rB, fbZiel, onMessen, hinweis, onHinweis, beschriftung }: {
+export function ElementListe({ teile: L, onTeile, sec, aufteilung, umfeld, rt, breiten, einbahn, rA, rB, fbZiel, onMessen, hinweis: hinweis0, onHinweis, beschriftung, ziel }: {
   teile: Teil[]
   onTeile: (teile: Teil[]) => void
   sec: Section                         // Werte des Abschnitts bzw. Segments (Haltestellentyp für die Prüfung an der Haltestelle)
@@ -33,9 +34,12 @@ export function ElementListe({ teile: L, onTeile, sec, aufteilung, umfeld, rt, b
   fbZiel: number                       // Fahrbahn für «= Rest» (verfügbare Fahrbahn; NaN = kein Knopf)
   onMessen?: (nr: number) => void      // 📏 je Element: Breite am Luftbild messen
   hinweis: ListenHinweis
+  ziel?: string                       // Kennung des Ziels der Liste (Segment bzw. Konzept); ein Hinweis eines anderen Ziels gilt nicht
   onHinweis: (h: ListenHinweis) => void
   beschriftung?: string                // Zusatz in den Beschriftungen der Felder («Bestand Segment 1.2»), damit zwei Listen unterscheidbar bleiben
 }) {
+  // VC11/VC12: der Hinweis eines anderen Ziels (Segment zerfallen, Umschalter gewechselt) erscheint nicht und schreibt nicht
+  const hinweis: ListenHinweis = hinweis0 && hinweis0.ziel !== undefined && hinweis0.ziel !== ziel ? '' : hinweis0
   const [zieh, setZieh] = useState<number | null>(null)
   const [ueber, setUeber] = useState<number | null>(null)
   const [mehr, setMehr] = useState<Set<number>>(new Set())   // aufgeklappte Zweitzeilen (Mobile)
@@ -76,7 +80,7 @@ export function ElementListe({ teile: L, onTeile, sec, aufteilung, umfeld, rt, b
     const kern: Teil = { art, breite: Math.min(5.5, Math.max(4.5, auf5cm(summe))) }
     onTeile(L.flatMap((x, j) => (j === i ? [kern] : spur(x) ? [] : [x])))
     onHinweis(weg.length ? { text: `Kernfahrbahn ersetzt ${weg.length === 1 ? 'die zweite Fahrspur' : `${weg.length} weitere Fahrspuren`}; `
-      + `ihre Breite ist im Kern (${numDE(kern.breite, 2)} m).`, rueck: L } : '')
+      + `ihre Breite ist im Kern (${numDE(kern.breite, 2)} m).`, rueck: L, ziel } : '')
   }
   const einfuegen = (an: number, art: TeilArt) => {
     if (!art) return
@@ -100,7 +104,7 @@ export function ElementListe({ teile: L, onTeile, sec, aufteilung, umfeld, rt, b
   const ziehEnde = () => { setZieh(null); setUeber(null) }
   const entfernen = (i: number, t: Teil) => {
     onTeile(L.filter((_, j) => j !== i))
-    onHinweis({ text: `Element ${i + 1} (${TEIL_LABEL[t.art]}${Number.isFinite(t.breite) ? `, ${numDE(t.breite, 2)} m` : ''}) entfernt.`, rueck: L })
+    onHinweis({ text: `Element ${i + 1} (${TEIL_LABEL[t.art]}${Number.isFinite(t.breite) ? `, ${numDE(t.breite, 2)} m` : ''}) entfernt.`, rueck: L, ziel })
   }
   return (<>
     {hinweis && (

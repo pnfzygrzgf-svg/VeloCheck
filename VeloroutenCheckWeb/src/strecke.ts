@@ -427,10 +427,11 @@ export function candToSection(c0: Cand, gleich = true): Section {
   const parkQ = (w: WaySeite): Quelle => (hp?.[w] != null ? 'manuell' : 'amtlich')
   const parkA = pk ? (pk[aWay] >= PARK_SCHWELLE ? 'ja' : 'egal') : undefined
   const parkB = pk ? (pk[bWay] >= PARK_SCHWELLE ? 'ja' : 'egal') : undefined
-  if (pk) { s.parkenRechts = parkA!; if (parkA === 'ja') s.quelle.parkenRechts = parkQ(aWay); s.parkAnteil = { a: pk[aWay], b: pk[bWay] } }
-  if (b.ist !== a.ist || !gleicheZahl(b.breite, a.breite) || parkA !== parkB)
+  // Codeprüfung 16.11.2026 (VC6e): «nein» von Hand trägt die Herkunft «manuell» wie «ja» (sonst behielt die Neubildung das «ja» des Abschnitts)
+  if (pk) { s.parkenRechts = parkA!; if (parkA === 'ja' || hp?.[aWay] != null) s.quelle.parkenRechts = parkQ(aWay); s.parkAnteil = { a: pk[aWay], b: pk[bWay] } }
+  if (b.ist !== a.ist || !gleicheZahl(b.breite, a.breite) || parkA !== parkB || (hp?.[bWay] != null) !== (hp?.[aWay] != null))
     s.gegen = { ...waehle(s), ist: b.ist, breite: b.breite, ...(parkB ? { parkenRechts: parkB } : {}),
-      quelle: { ...b.quelle, ...(parkB === 'ja' ? { parkenRechts: parkQ(bWay) } : {}) } }
+      quelle: { ...b.quelle, ...(parkB === 'ja' || hp?.[bWay] != null ? { parkenRechts: parkQ(bWay) } : {}) } }
   // Haltestellentyp je Way-Seite von Hand (SegmentHand.haltestellentyp): Seite A direkt, Seite B über die Gegenseite
   const ht = c.hand?.haltestellentyp
   if (ht?.[aWay]) s.haltestellentyp = ht[aWay]!
@@ -774,13 +775,17 @@ export function mergeSegs(ordered: Seg[], city: Stadt = 'bern'): Section[] {
       const b = pa.reduce((m, x) => m + x.len * x.sec.parkAnteil!.b, 0) / paLen
       rep.sec.parkAnteil = { a, b }
       rep.sec.parkenRechts = a >= PARK_SCHWELLE ? 'ja' : 'egal'
-      if (rep.sec.parkenRechts === 'ja') rep.sec.quelle.parkenRechts = 'amtlich'
+      // VC6e: von Hand an einem Segment → Herkunft «manuell» (vorher immer «amtlich»)
+      const manA = g.some(x => x.sec.quelle.parkenRechts === 'manuell'), manB = g.some(x => (x.sec.gegen ?? x.sec).quelle?.parkenRechts === 'manuell')
+      if (manA) rep.sec.quelle.parkenRechts = 'manuell'
+      else if (rep.sec.parkenRechts === 'ja') rep.sec.quelle.parkenRechts = 'amtlich'
       else delete rep.sec.quelle.parkenRechts
       const parkB = b >= PARK_SCHWELLE ? 'ja' : 'egal'
-      if (rep.sec.richtung === 'beide' && seiteB(rep.sec).parkenRechts !== parkB) {
+      if (rep.sec.richtung === 'beide' && (seiteB(rep.sec).parkenRechts !== parkB || manB !== ((rep.sec.gegen ?? rep.sec).quelle?.parkenRechts === 'manuell'))) {
         const g0 = gegenVon(rep.sec)
         const quelle = { ...g0.quelle }
-        if (parkB === 'ja') quelle.parkenRechts = 'amtlich'
+        if (manB) quelle.parkenRechts = 'manuell'
+        else if (parkB === 'ja') quelle.parkenRechts = 'amtlich'
         else delete quelle.parkenRechts
         rep.sec.gegen = { ...g0, parkenRechts: parkB, quelle }
       }

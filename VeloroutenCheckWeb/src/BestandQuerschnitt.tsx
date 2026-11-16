@@ -163,7 +163,7 @@ export function BestandQuerschnitt({ section, segmente, nummern, city, rA, rB, o
       </div>
       <ElementListe teile={h.a0.teile} onTeile={teile => onTeile(id, teile)} sec={h.sec} aufteilung={h.a0}
                     umfeld={umfeldVon(h.sec, h.a0.teile, h.a0.fussnetz, city)} rt={rt} breiten={breiten} einbahn={h.sec.richtung === 'eine'}
-                    rA={rA} rB={rB} fbZiel={h.a0.fahrbahn} hinweis={hinweis} onHinweis={setHinweis} beschriftung={`heute, Segment ${nrAktiv}`}
+                    rA={rA} rB={rB} fbZiel={h.a0.fahrbahn} hinweis={hinweis} onHinweis={setHinweis} ziel={`heute:${id}`} beschriftung={`heute, Segment ${nrAktiv}`}
                     onMessen={onMessen ? i => onMessen(id, i) : undefined} />
     </div>
   )

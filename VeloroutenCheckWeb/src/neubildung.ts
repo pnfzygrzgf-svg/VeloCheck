@@ -72,24 +72,32 @@ export function hatEigeneEingaben(s: Section, frisch?: Section, ziel?: Section, 
   return EINGABE.some(k => k !== 'segmentPlanung' && s[k] !== undefined && s[k] !== false && !gleich(ziel?.[k], s[k]))
 }
 
-function eingabenUebernehmen(frisch: Section, alt: Section): Section {
+// Codeprüfung 16.11.2026 (VC6): vorher = derselbe Abschnitt frisch aus den Segmenten VOR der Änderung. Trägt der alte Abschnitt einen
+// Wert, den schon die Segmente vorher lieferten (gleicher Wert, gleiche Herkunft), stammt er aus dem Segment und ist keine Eingabe am
+// Abschnitt: er wird durch den frischen Wert ersetzt. Vorher blieb eine zweite Messung, ein zweiter Haltestellentyp oder ein
+// zurückgenommener Handwert am Segment im Abschnitt hängen. Ein Wert «gemessen» am Segment ersetzt den alten wie «manuell».
+const vomSegment = (q?: Quelle) => q === 'manuell' || q === 'gemessen'
+function eingabenUebernehmen(frisch: Section, alt: Section, vorher?: Section): Section {
   // Kennung des Trägers behalten: offene Reiter, Planungsansicht und Bestandesplan hängen an ihr
   const neu: Section = { ...frisch, id: alt.id, quelle: { ...frisch.quelle } }
+  const ausVorher = (k: (typeof MIT_QUELLE)[number]) => !!vorher && vorher.quelle[k] === alt.quelle[k] && gleich(vorher[k], alt[k])
+  const vg = vorher ? (vorher.gegen ?? vorher) : undefined
+  const ausVorherB = (k: (typeof SEITE_MIT_QUELLE)[number]) => !!vg && !!alt.gegen && vg.quelle[k] === alt.gegen.quelle[k] && gleich(vg[k], alt.gegen[k])
   // Ein Wert von Hand AM SEGMENT (frisch «manuell»: Segmenttabelle, Querschnitt von heute) ersetzt den alten Wert bewusst (wie
   // hatEigeneEingaben, ausSegment). Seit 14.11.2026: bis dahin blieb der alte Wert «manuell» des Abschnitts stehen, und eine zweite
   // Änderung am Segment (etwa eine andere Breite des Velostreifens) kam nicht mehr im Abschnitt und in der Note an
-  for (const k of MIT_QUELLE) if (eigen(alt.quelle[k]) && frisch.quelle[k] !== 'manuell') { Object.assign(neu, { [k]: alt[k] }); neu.quelle[k] = alt.quelle[k] }
+  for (const k of MIT_QUELLE) if (eigen(alt.quelle[k]) && !vomSegment(frisch.quelle[k]) && !ausVorher(k)) { Object.assign(neu, { [k]: alt[k] }); neu.quelle[k] = alt.quelle[k] }
   // Seitenfelder nur, wenn der alte Abschnitt sie gesetzt hat (nicht der Leerwert): ein Haltestellentyp vom Segment bleibt sonst
   const gesetzt = (k: (typeof SEITE_EINGABE)[number], v: unknown) => v !== undefined && !(k === 'haltestellentyp' && v === 'keine')
     && !(k === 'haltestelleBreite' && typeof v === 'number' && Number.isNaN(v)) && v !== false
-  for (const k of SEITE_EINGABE) if (gesetzt(k, alt[k])) Object.assign(neu, { [k]: alt[k] })
+  for (const k of SEITE_EINGABE) if (gesetzt(k, alt[k]) && !(vorher && gleich(vorher[k], alt[k]))) Object.assign(neu, { [k]: alt[k] })
   // Seite B: eigene Werte des alten Abschnitts, wo der neue beide Seiten erfasst
   if (alt.gegen && neu.richtung === 'beide') {
     const g = { ...(neu.gegen ?? gegenVon(neu)), quelle: { ...(neu.gegen?.quelle ?? {}) } }
     let geaendert = false
     const fq = (frisch.gegen ?? frisch).quelle
-    for (const k of SEITE_MIT_QUELLE) if (eigen(alt.gegen.quelle[k]) && fq[k] !== 'manuell') { Object.assign(g, { [k]: alt.gegen[k] }); g.quelle[k] = alt.gegen.quelle[k]; geaendert = true }
-    for (const k of SEITE_EINGABE) if (gesetzt(k, alt.gegen[k]) && alt.gegen[k] !== (frisch.gegen ?? frisch)[k]) { Object.assign(g, { [k]: alt.gegen[k] }); geaendert = true }
+    for (const k of SEITE_MIT_QUELLE) if (eigen(alt.gegen.quelle[k]) && !vomSegment(fq[k]) && !ausVorherB(k)) { Object.assign(g, { [k]: alt.gegen[k] }); g.quelle[k] = alt.gegen.quelle[k]; geaendert = true }
+    for (const k of SEITE_EINGABE) if (gesetzt(k, alt.gegen[k]) && alt.gegen[k] !== (frisch.gegen ?? frisch)[k] && !(vg && gleich(vg[k], alt.gegen[k]))) { Object.assign(g, { [k]: alt.gegen[k] }); geaendert = true }
     if (geaendert || neu.gegen) neu.gegen = g
   }
   if (alt.trottoirQuelle === 'manuell' && alt.trottoir) { neu.trottoir = alt.trottoir; neu.trottoirQuelle = 'manuell' }
@@ -97,11 +105,24 @@ function eingabenUebernehmen(frisch: Section, alt: Section): Section {
   return neu
 }
 
+// Werte aus der AV bzw. dem Luftbild und den Höhendaten, die die App beim Öffnen der Planung nachlädt (App.planAvZeigen)
+const AV_FELDER = ['parkTiefe', 'parkVersetzt', 'zweirad', 'markierung', 'mittelstreifen', 'haltestelleninsel', 'steigung'] as const   // Mittelinsel: App.segmentHandSetzen rechnet sie aus der AV neu
+function avWerteUebernehmen(neu: Section, alt: Section) {
+  for (const k of AV_FELDER) if (neu[k] === undefined && alt[k] !== undefined) Object.assign(neu, { [k]: alt[k] })
+  if (alt.quelle.fahrbahnbreite === 'av' && !eigen(neu.quelle.fahrbahnbreite)) { neu.fahrbahnbreite = alt.fahrbahnbreite; neu.quelle.fahrbahnbreite = 'av' }
+  if (alt.trottoirQuelle === 'av' && alt.trottoir && neu.trottoirQuelle !== 'manuell') { neu.trottoir = alt.trottoir; neu.trottoirQuelle = 'av' }
+}
+
 export interface Neubildung { sections: Section[]; verloren: { nr: number; label?: string }[] }
 
-export function abschnitteNeuBilden(alt: Section[], cands: Cand[], city: Stadt): Neubildung {
+//  candsVorher (VC6): die Segmente vor der Änderung; ihre frischen Abschnitte zeigen, welche Werte des alten Abschnitts aus den Segmenten
+//  stammen (siehe eingabenUebernehmen). Ohne Angabe wie bis dahin
+export function abschnitteNeuBilden(alt: Section[], cands: Cand[], city: Stadt, candsVorher?: Cand[]): Neubildung {
   const lenVon = new Map(cands.map(c => [c.id, c.len]))
   const frischListe = candsToSections(cands, city)
+  const vorherListe = candsVorher ? candsToSections(candsVorher, city) : []
+  const schluessel = (s: Section) => [...(s.candIds ?? [])].sort((a, b) => a - b).join(',')
+  const vorherVon = new Map(vorherListe.map(v => [schluessel(v), v]))
   const vonKarte = alt.map((s, i) => ({ s, nr: i + 1 })).filter(x => x.s.candIds?.length)
   const vonHand = alt.filter(s => !s.candIds?.length)
   const benutzt = new Set<number>(), verloren: Neubildung['verloren'] = []
@@ -120,7 +141,13 @@ export function abschnitteNeuBilden(alt: Section[], cands: Cand[], city: Stadt):
     // oder der Träger war mit «Seiten tauschen» gedreht), wird der frische Abschnitt gedreht, bevor die Eingaben übernommen werden
     const gemeinsam = (traeger.s.candIds ?? []).filter(id => ids.has(id)).sort((a, b) => (lenVon.get(b) ?? 0) - (lenVon.get(a) ?? 0))[0]
     const basis = gemeinsam !== undefined && gegenIn(frisch, gemeinsam) !== gegenIn(traeger.s, gemeinsam) ? tauscheSeiten(frisch) : frisch
-    const neu = eingabenUebernehmen(basis, traeger.s)
+    // derselbe Abschnitt vor der Änderung (gleiche Segmente wie der Träger) und gleich zur Seite A ausgerichtet wie der Träger
+    const v0 = vorherVon.get(schluessel(traeger.s))
+    const vorher = v0 && gemeinsam !== undefined && gegenIn(v0, gemeinsam) !== gegenIn(traeger.s, gemeinsam) ? tauscheSeiten(v0) : v0
+    const neu = eingabenUebernehmen(basis, traeger.s, vorher)
+    // VC23: dieselben Segmente wie der Träger → die aus der AV nachgeladenen Werte des Trägers gelten weiter (sie hängen nur an der
+    // Geometrie der Segmente; der frische Abschnitt hat sie nicht, und das Nachladen lief nicht neu, weil die AV je Segment vollständig ist)
+    if (schluessel(traeger.s) === schluessel(frisch)) avWerteUebernehmen(neu, traeger.s)
     const wahl = segmentPlanungSammeln(vonKarte.map(x => x.s), traeger.s, ids, neu)
     if (wahl) neu.segmentPlanung = wahl; else delete neu.segmentPlanung
     return neu

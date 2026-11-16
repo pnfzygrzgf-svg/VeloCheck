@@ -132,7 +132,8 @@ export function segmentSection(section: Section, z: SegmentZeile, av: SegmentAv 
     const t0 = section.trottoir
     const parkA = tr.parkA !== undefined ? tr.parkA : t0?.parkA, parkB = tr.parkB !== undefined ? tr.parkB : t0?.parkB
     const gruenA = tr.gruenA !== undefined ? tr.gruenA : t0?.gruenA, gruenB = tr.gruenB !== undefined ? tr.gruenB : t0?.gruenB
-    s.trottoir = { a: tr.a ?? NaN, b: tr.b ?? NaN,
+    // VC16: nicht messbar (undefined, kurzes Segment) = Wert des Abschnitts; null = kein Trottoir
+    s.trottoir = { a: tr.a === undefined ? (t0?.a ?? NaN) : (tr.a ?? NaN), b: tr.b === undefined ? (t0?.b ?? NaN) : (tr.b ?? NaN),
       ...(parkA != null && (parkA || tr.parkA === undefined) ? { parkA } : {}), ...(parkB != null && (parkB || tr.parkB === undefined) ? { parkB } : {}),
       ...(gruenA != null ? { gruenA } : {}), ...(gruenB != null ? { gruenB } : {}),
       ...(t0?.wegA != null ? { wegA: t0.wegA } : {}), ...(t0?.wegB != null ? { wegB: t0.wegB } : {}) }
@@ -522,7 +523,8 @@ export function konzeptVon(section: Section, a: Aufteilung, stadt: Stadt = 'bern
   const seite = (s: AB): KonzeptSeite | null => {
     if (s === 'B' && einbahn) return null
     const heute = s === 'A' ? seiteA(section) : seiteB(section)
-    if (hsUmbau[s]) return heute.ist ? { ist: heute.ist, breite: Number.isFinite(heute.breite) ? heute.breite : null } : null
+    // VC7: Form der Variante ausserhalb der Haltestelle (formUmbau); ältere Planungen ohne sie: die Form von heute
+    if (hsUmbau[s]) return a.formUmbau?.[s] ?? (heute.ist ? { ist: heute.ist, breite: Number.isFinite(heute.breite) ? heute.breite : null } : null)
     const f = formJeSeite(a.teile, s)
     if (!f) return null
     sich[s] = f.sicherheitsstreifen
@@ -633,9 +635,13 @@ function veloElement(k: Eingaben): { text?: string; seite: AB } {
 export const engstelleText = (x: Engstelle): string =>
   `${schmalText(x)}: ${x.element ?? 'Konzept'} dort ohne Platz (fehlen ${m2(x.fehlt)})`
 function konzeptImSegment(seg: SegmentEingabe, K: Konzept, stadt: Stadt, breiten: Partial<Record<IstFuehrungsform, BreitenSoll>> | undefined,
-  randstein: boolean): KonzeptImSegment {
+  randstein: boolean, section?: Section): KonzeptImSegment {
   const { fb, fbNormal, ta, schmalste } = fahrbahnImSegment(seg, stadt, randstein)
   const e = eingabenVon(seg.sec, stadt, breiten)
+  // VC7: Haltestelle aus dem Segment (seg.sec.oev ist die des Segments, samt «Haltestelle» von Hand), nicht aus dem Abschnitt: sonst
+  // bekam jedes Segment den Querschnitt des Haltestellenumbaus. Nur wo der Abschnitt die Haltestelle aus den Segmenten kennt (oev);
+  // eine Haltestelle nur am Abschnitt von Hand (Haltestellentyp) gilt weiter in jedem Segment
+  if (section?.oev?.oevHalt) e.halt = !!seg.sec.oev?.oevHalt
   e.fahrbahn = fbNormal == null ? null : r2(fbNormal - e.insel)
   const sp = spurenVon(seg.a0)
   if (sp) e.spuren = sp; else delete e.spuren
@@ -673,16 +679,18 @@ function konzeptImSegment(seg: SegmentEingabe, K: Konzept, stadt: Stadt, breiten
 
 // Fussverkehrsnetz des Abschnitts in die Ausgangslage der Segmente (seit 12.11.2026, E6): heuteJeSegment kennt es nicht, ohne
 // gäbe es im Segment keine Randsteinanpassung (trottoirAnpassung liest a.fussnetz), und die Prüfung der Trottoirs fehlte
+// Codeprüfung 16.11.2026 (VC8): das Netz der Planung gilt immer (Wahl von Hand oder Geoportal, beide für den ganzen Abschnitt); vorher
+// nur, wo die Ausgangslage keines hatte, und eine Wahl von Hand neben dem Netz aus dem Geoportal kam in den Segmenten nicht an
 export function mitFussnetz(segmente: SegmentEingabe[], fussnetz: Aufteilung['fussnetz']): SegmentEingabe[] {
-  return fussnetz ? segmente.map(x => (x.a0.fussnetz ? x : { ...x, a0: { ...x.a0, fussnetz } })) : segmente
+  return fussnetz ? segmente.map(x => (x.a0.fussnetz === fussnetz ? x : { ...x, a0: { ...x.a0, fussnetz } })) : segmente
 }
 
 // Abdeckung eines Konzepts: in welchen Segmenten es Platz hat (Anzeige «passt in 4 von 5 Segmenten (410 von 520 m)»)
-export function abdeckung(_section: Section, segmente: SegmentEingabe[], K: Konzept, stadt: Stadt = 'bern',
+export function abdeckung(section: Section, segmente: SegmentEingabe[], K: Konzept, stadt: Stadt = 'bern',
   breiten?: Partial<Record<IstFuehrungsform, BreitenSoll>>, randstein = false): Abdeckung {
   const out: Abdeckung = { passt: [], nicht: [], laengePasst: 0, laengeTotal: 0, zusatz: [] }
   for (const seg of segmente) {
-    const ki = konzeptImSegment(seg, K, stadt, breiten, randstein), ok = ki.passt
+    const ki = konzeptImSegment(seg, K, stadt, breiten, randstein, section), ok = ki.passt
     ;(ok ? out.passt : out.nicht).push(seg.candId)
     const zusatz = [ki.park, ki.spur].filter(Boolean).join(' + ')
     if (ok && zusatz) out.zusatz.push({ candId: seg.candId, text: zusatz })
@@ -718,9 +726,13 @@ export function zusatzText(abd: Pick<Abdeckung, 'zusatz'>, variante: string, nr:
 //   abdeckung: je Text (Vorschlag, Alternativen, «alle», geprüfte Treffer) die Abdeckung seines Konzepts
 //   randstein: Trottoiranpassung des Abschnitts (wie im Vorschlagskasten); die Segmente prüfen dann ebenfalls mit Randstein
 //   ta (seit E6): mit Randstein die Trottoirs, mit denen der Vorschlag rechnet (wie vorschlagMitRandstein), für die Anzeige
-export function vorschlagMitAbdeckung(section: Section, segmenteRoh: SegmentEingabe[], fahrbahn: number | null, stadt: Stadt = 'bern',
+export function vorschlagMitAbdeckung(section0: Section, segmenteRoh: SegmentEingabe[], fahrbahn: number | null, stadt: Stadt = 'bern',
   breiten?: Partial<Record<IstFuehrungsform, BreitenSoll>>, randstein?: TrottoirAnpassung | null):
   { v: Vorschlag; abdeckung: Map<string, Abdeckung>; konzeptVoll: boolean; ta?: TrottoirAnpassung | null } {
+  // Codeprüfung 16.11.2026 (VC9): die Fahrbahn kommt aus dem Querschnitt der Planung (Musterquerschnitt); führt er keine Mittelinsel, wird
+  // die Insel des Abschnitts (die längste, oft in einem anderen Segment) nicht von ihr abgezogen
+  const ohneInsel = !!section0.mittelinsel && !!section0.aufteilung?.teile.length && !section0.aufteilung.teile.some(t => t.art === 'Mittelinsel')
+  const section: Section = ohneInsel ? { ...section0, mittelinsel: null } : section0
   const r = randstein && fahrbahn != null ? vorschlagMitRandstein(section, fahrbahn, randstein, stadt, breiten) : null
   const erg = (x: { v: Vorschlag; abdeckung: Map<string, Abdeckung>; konzeptVoll: boolean }) => (r ? { ...x, ta: r.ta } : x)
   const segmente = mitFussnetz(segmenteRoh, section.aufteilung?.fussnetz)
@@ -896,7 +908,7 @@ export function planungJeSegment(section: Section, K: Konzept, seg: SegmentEinga
   breiten: Partial<Record<IstFuehrungsform, BreitenSoll>> | undefined, randstein: boolean): SegmentPlan {
   return mitInselEngstellen(planungJeSegmentRoh(section, K, seg, wahl, stadt, breiten, randstein), seg, stadt)
 }
-function planungJeSegmentRoh(_section: Section, K: Konzept, seg: SegmentEingabe, wahl: SegmentWahl | undefined, stadt: Stadt,
+function planungJeSegmentRoh(section: Section, K: Konzept, seg: SegmentEingabe, wahl: SegmentWahl | undefined, stadt: Stadt,
   breiten: Partial<Record<IstFuehrungsform, BreitenSoll>> | undefined, randstein: boolean): SegmentPlan {
   const noteHeute = bewerteAbschnitt(seg.sec, stadt, breiten).note
   const notePlan = (a: Aufteilung) => bewerteAufteilung(seg.sec, a, stadt, breiten).note
@@ -906,7 +918,7 @@ function planungJeSegmentRoh(_section: Section, K: Konzept, seg: SegmentEingabe,
     return { candId: seg.candId, status, text, aufteilung, note: aufteilung ? notePlan(aufteilung) : null, noteHeute, varianten: [], ...rest }
   }
   if (wahl?.aufteilung) return segmentVonHand(seg, wahl.aufteilung, noteHeute, notePlan(wahl.aufteilung))
-  const ki = konzeptImSegment(seg, K, stadt, breiten, randstein)
+  const ki = konzeptImSegment(seg, K, stadt, breiten, randstein, section)
   const grund = ki.passt ? undefined : ki.grund
   const mitGrund = { ...(grund ? { grund } : {}), ...(ki.schmalste ? { schmalste: ki.schmalste } : {}) }
   // Engstelle (seit 13.11.2026 abends): nur beim Konzept, als Hinweis; der Status bleibt 'konzept'

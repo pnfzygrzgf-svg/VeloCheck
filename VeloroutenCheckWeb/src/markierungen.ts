@@ -274,7 +274,9 @@ export interface MarkierungStrich { a: P; b: P; art: 'linie' | 'bord' }
 // Querschnitt. Kacheln, die zwei nahe Querschnitte teilen, kommen mit derselben Adresse aus dem Browser-Zwischenspeicher.
 export async function markierungenAbschnitt(achsen: P[][], flaechen: AvFlaeche[], quelle: LuftbildQuelle = 'swissimage',
   zusatzStationen: number[] = []): Promise<{ breiten: number[]; querschnitte: number; stuecke: number[]; alle: number[][]; stationen: number[]; luftbild: LuftbildQuelle | 'beide'; striche?: MarkierungStrich[] } | null> {
-  const linie = achsen.flat()
+  // Codeprüfung 16.11.2026 (VC4): in der Folge der zusammenhängenden Achse (wie bestand.abwicklung), sonst sprang sie bei Einbahn gegen die
+  // Streckenrichtung zwischen den Segmenten
+  const linie = achsenFolge(achsen).flatMap(j => achsen[j])
   const st = [0]
   for (let i = 1; i < linie.length; i++) st.push(st[i - 1] + Math.hypot(linie[i][0] - linie[i - 1][0], linie[i][1] - linie[i - 1][1]))
   const L = st[st.length - 1]
@@ -332,14 +334,22 @@ export function querschnittStationen(L: number, zusatzStationen: number[] = []):
 // Segmentmitten (seit 13.11.2026) als Stationen entlang der zusammenhängenden Achse (achsen hintereinander, Länge aufsummiert wie
 // in markierungenAbschnitt; der Sprung zwischen zwei Segmenten zählt zum folgenden, wie die Segmentgrenzen in segmentWerteAlle)
 export function segmentMitten(achsen: P[][]): number[] {
-  const mitten: number[] = []
+  const mitten: number[] = achsen.map(() => 0)
   let st = 0, letzter: P | undefined
-  for (const l of achsen) {
+  for (const j of achsenFolge(achsen)) {
     const anfang = st
-    for (const p of l) { if (letzter) st += Math.hypot(p[0] - letzter[0], p[1] - letzter[1]); letzter = p }
-    mitten.push((anfang + st) / 2)
+    for (const p of achsen[j]) { if (letzter) st += Math.hypot(p[0] - letzter[0], p[1] - letzter[1]); letzter = p }
+    mitten[j] = (anfang + st) / 2
   }
   return mitten
+}
+/** Codeprüfung 16.11.2026 (VC4): Folge der Segmente entlang der zusammenhängenden Achse (wie bestand.abwicklung): läuft Seite A gegen die
+ *  Streckenrichtung, sind die Segmente einzeln gedreht, ihre Reihenfolge aber die der Strecke; dann umgekehrt */
+export function achsenFolge(achsen: P[][]): number[] {
+  const d = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const l0 = achsen[0], l1 = achsen[1], folge = achsen.map((_, j) => j)
+  if (l0?.length && l1?.length && d(l0[l0.length - 1], l1[0]) > d(l0[0], l1[l1.length - 1])) folge.reverse()
+  return folge
 }
 
 // Zusammenfassung der Querschnitte (Stücke je Querschnitt): es zählen die mit der häufigsten Zahl Stücke (bei Gleichstand

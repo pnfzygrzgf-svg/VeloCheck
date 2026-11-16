@@ -244,7 +244,7 @@ export function bestandAuswerten(roh: BestandRoh, achsen: P[][]): BestandOsm {
       // Richtung des Arms: Sehne bis 10 m vom Knoten weg, in (s, q)
       let k = j, weit = 0, ziel = w.geom[j]
       while (weit < 10 && k + sd >= 0 && k + sd < w.nodes.length) { weit = Math.hypot(w.geom[k][0] - p[0], w.geom[k][1] - p[1]); if (weit >= 10) break; k += sd; ziel = w.geom[k] }
-      const z = ab.station(ziel), ds = z.s - x.s, dq = z.q - x.q, l = Math.hypot(ds, dq) || 1
+      const z = (ab.stationFrei ?? ab.station)(ziel), ds = z.s - x.s, dq = z.q - x.q, l = Math.hypot(ds, dq) || 1   // VC22: hinter dem Ende nicht geklemmt
       // Arme entlang der Achse selbst (der Abschnitt) nicht als Stummel: sie sind der Plan. FB11: ein fast paralleler Arm, dessen Punkt
       // rund 10 m weiter mehr als INSEL_ARM_WEG_M neben der Achse liegt, ist ein eigener Arm (nur für die Seiteninsel)
       if (Math.abs(dq) / l < 0.3) { if (Math.abs(dq) > INSEL_ARM_WEG_M) inselArme.push([ds / l, dq / l]); continue }
@@ -299,7 +299,7 @@ export function bestandAuswerten(roh: BestandRoh, achsen: P[][]): BestandOsm {
       while (Math.hypot(ziel[0] - p[0], ziel[1] - p[1]) < ZUFAHRT_ARM_M && k + sd >= 0 && k + sd < w.nodes.length) { k += sd; ziel = w.geom[k] }
       const l = Math.hypot(ziel[0] - p[0], ziel[1] - p[1])
       // wie bei den Knotenarmen: ein Weg entlang der Achse ist keine Zufahrt (Codeprüfung 14.11.2026: Abschnitt auf einem service-Weg)
-      const z = ab.station(ziel), ds = z.s - x.s, dq = z.q - x.q
+      const z = (ab.stationFrei ?? ab.station)(ziel), ds = z.s - x.s, dq = z.q - x.q   // VC22
       if (Math.abs(dq) / (Math.hypot(ds, dq) || 1) < 0.3) continue
       if (l > 1e-6) zufahrten.push({ p: [p[0], p[1]], arm: [p[0] + (ziel[0] - p[0]) * ZUFAHRT_ARM_M / l, p[1] + (ziel[1] - p[1]) * ZUFAHRT_ARM_M / l] })
     }
