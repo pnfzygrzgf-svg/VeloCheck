@@ -4,8 +4,9 @@
 // Eine Änderung bleibt am Segment (Cand.hand, strecke.ts) und gilt vor allen Quellen. Darunter die Abschnitte, die beim
 // Übernehmen entstehen, mit dem Grund jeder Grenze (trenngrundVon) — ändert man ein Tempo, sieht man sofort, ob zwei
 // Abschnitte zu einem werden.
+import { breiteAusFeld, haltestelleWahl, trottoirAusFeld, zahlAusFeld, type FeldErgebnis } from './segmentTabelleLogik'
 import { Fragment, useState } from 'react'
-import { brauchtBreite, formAnzeige, haltestellenTypen, type Haltestellentyp, type IstFuehrungsform, type Routentyp, type Stadt } from './fuehrungsform'
+import { brauchtBreite, formAnzeige, haltestellenTypen, type IstFuehrungsform, type Routentyp, type Stadt } from './fuehrungsform'
 import { seiteA, seiteB, trenngrundVon, type Quelle, type Section, type SegmentHand } from './strecke'
 import { MARKIERUNG_LABEL, type Markierung } from './aufteilung'
 import type { Cand } from './VeloMap'
@@ -99,7 +100,7 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     onHand(z.c.id, handSetzen(z.c.hand, patch, { stadt: city, routentyp: z.sec.routentyp || ab?.routentyp || 'Velohauptroute',
       breiten: CITIES[city]?.breiten, av: av?.get(z.c.id), einbahn: !!z.c.einbahn, aWay: z.aWay }))
   }
-  const zahl = (v: string): number | undefined => { const n = Number(v.replace(',', '.').replace(/[’']/g, '')); return v.trim() && Number.isFinite(n) ? n : undefined }
+  const zahl = zahlAusFeld
   // Codeprüfung 16.11.2026 (VC5): dieselben Grenzen wie fallDatei.handGueltig schon bei der Eingabe; ein Wert ausserhalb wird nicht
   // übernommen, das Feld zeigt den Grund (sonst liess sich der gespeicherte Fall nicht mehr laden). true = in Ordnung
   const imBereich = (el: HTMLInputElement, n: number | undefined, min: number, max: number, text: string, minOffen = false): boolean => {
@@ -108,8 +109,12 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     if (!ok) el.reportValidity?.()
     return ok
   }
-  // VC14: verglichen wird mit dem angezeigten (gerundeten) Wert; Feld verlassen ohne Änderung setzt nichts
-  const angezeigt = (x: number | null | undefined): number | undefined => (x == null || !Number.isFinite(x) ? undefined : Math.round(x * 100) / 100)
+  // Ergebnis eines Felds aus segmentTabelleLogik: ungültig → Grund am Feld, sonst den Patch setzen (VC14: Verlassen ohne Änderung setzt nichts)
+  const feldSetzen = (el: HTMLInputElement, z: SegmentZeile, r: FeldErgebnis, text: string) => {
+    el.setCustomValidity?.(r.ungueltig ? text : '')
+    if (r.ungueltig) { el.reportValidity?.(); return }
+    if (r.patch) setze(z, r.patch)
+  }
   const bWayVon = (z: SegmentZeile) => (z.aWay === 'rechts' ? 'links' : 'rechts') as 'rechts' | 'links'
   // Je Segment die Grössen, die mehrere Zeilen brauchen (einmal gerechnet)
   const ctx = zeilen.map((z, i) => {
@@ -168,9 +173,7 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     return <>
       <input key={`b${seite}${f.breite}`} defaultValue={Number.isFinite(f.breite) ? String(Math.round(f.breite * 100) / 100).replace('.', ',') : ''} inputMode="decimal" placeholder="m"
              style={{ ...feldStil, width: 44 }} aria-label={`Breite Seite ${seite}, way ${z.c.wayId}`} title="Breite der Führungsform [m]"
-             onBlur={e => { const n = zahl(e.target.value)
-               if (!imBereich(e.target, n, 0, 10, 'Breite 0 bis 10 m')) return
-               if (n !== angezeigt(f.breite)) setze(z, { breite: { [w]: n } }) }} />
+             onBlur={e => feldSetzen(e.target, z, breiteAusFeld(e.target.value, f.breite, w), 'Breite 0 bis 10 m')} />
       <Herkunft q={qb} ausQ={c.aus.has(`breite.${w}`)} />
       {onMessen && <button type="button" onClick={() => onMessen(z.c.id, w, 'breite')} title="Am Luftbild messen: ab der Bordsteinkante bis zur angeklickten Markierung; der Wert kommt in dieses Feld" style={knopf} aria-label={`Breite Seite ${seite} messen, way ${z.c.wayId}`}>📏</button>}
     </>
@@ -182,10 +185,7 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
       <Ab text="" ab={!!wt && v !== undefined && weichtAb(v, abV, TROTTOIR_ABWEICHUNG_M)} />
       <input key={`t${seite}${v}`} defaultValue={v == null ? '' : String(Math.round(v * 100) / 100).replace('.', ',')} inputMode="decimal" placeholder="–" style={{ ...feldStil, width: 40 }}
              aria-label={`Trottoir Seite ${seite}, way ${z.c.wayId}`} title={`Trottoirbreite Seite ${seite} [m] aus der AV${abV != null ? `; Abschnitt ${m2(abV)} m` : ''}; von Hand ändern oder messen, 0 = kein Trottoir, leer = zurück zur AV`}
-             onBlur={e => { const n = e.target.value.trim() === '' ? undefined : zahl(e.target.value)
-               if (!imBereich(e.target, n, 0, 20, 'Trottoir 0 bis 20 m')) return
-               if (n === undefined) { if (h?.trottoir?.[way] !== undefined) setze(z, { trottoir: { [way]: undefined } }) }
-               else if (n != null && n !== angezeigt(v)) setze(z, { trottoir: { [way]: n > 0 ? n : null } }) }} />
+             onBlur={e => feldSetzen(e.target, z, trottoirAusFeld(e.target.value, v, h?.trottoir?.[way] !== undefined, way), 'Trottoir 0 bis 20 m')} />
       <Herkunft q={h?.trottoir?.[way] !== undefined ? 'manuell' : w ? 'av' : undefined} ausQ={c.aus.has(`trottoir.${way}`)} />
       {onMessen && <button type="button" onClick={() => onMessen(z.c.id, way, 'trottoir')} title={`Trottoirbreite Seite ${seite} am Luftbild messen (zwei Punkte quer)`} style={knopf} aria-label={`Trottoir Seite ${seite} messen, way ${z.c.wayId}`}>📏</button>}
     </>
@@ -220,21 +220,13 @@ export function SegmentTabelle({ zeilen, abschnitte, city, onHand, onHover, tite
     // am Segment bleibt, solange eine Seite sie hat. «nein» auf der letzten Seite mit Haltestelle streicht sie am Segment.
     const ohne = !!h?.ohneHaltestelle?.[ws]
     const wert = typ && typ !== 'keine' && !ohne ? typ : c.halt && !ohne ? 'ja' : 'nein'
-    const andereWs: 'rechts' | 'links' = ws === 'rechts' ? 'links' : 'rechts'
     const gem = haltGemessen?.get(z.c.id)?.[seite]
     return <>
       <select value={wert} style={{ ...feldStil, maxWidth: 118 }} aria-label={`Haltestelle Seite ${seite}, way ${z.c.wayId}`}
               title={`ÖV-Haltestelle Seite ${seite} mit Typ nach den Standards der Stadt${z.c.bern?.oevHaltName ? ` (Geoportal: ${z.c.bern.oevHaltName})` : ''}`}
               onChange={e => {
-                const v = e.target.value
-                if (v === 'nein') {
-                  // VC15: die Haltestelle am Segment nur ändern, wenn die letzte Seite «nein» wird (sonst löschte haltestelle: undefined
-                  // den Handwert der anderen Seite)
-                  const andereOhne = c.einbahn || !!h?.ohneHaltestelle?.[andereWs]
-                  setze(z, { haltestellentyp: { [ws]: undefined }, ohneHaltestelle: { [ws]: true },
-                    ...(andereOhne ? { haltestelle: z.c.bern?.oevHalt ? false : undefined } : {}) })
-                } else if (v === 'ja') setze(z, { haltestellentyp: { [ws]: undefined }, ohneHaltestelle: { [ws]: undefined }, haltestelle: z.c.bern?.oevHalt ? undefined : true })
-                else setze(z, { haltestellentyp: { [ws]: v as Haltestellentyp }, ohneHaltestelle: { [ws]: undefined }, haltestelle: z.c.bern?.oevHalt ? undefined : true })
+                // VC15 (segmentTabelleLogik.haltestelleWahl): «nein» lässt die Haltestelle der anderen Seite
+                setze(z, haltestelleWahl(e.target.value, ws, h, c.einbahn, z.c.bern?.oevHalt))
               }}>
         <option value="nein">nein</option><option value="ja">ja, Typ offen</option>
         {haltestellenTypen(city).filter(t => t !== 'keine').map(t => <option key={t} value={t}>{t}</option>)}
