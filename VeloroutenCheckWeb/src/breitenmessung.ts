@@ -17,6 +17,7 @@ import type { AvFlaeche } from './av'
 import type { P } from './lv95'
 import { parkAnteile, verdichten } from './parkierung'
 import type { ParkAmBord } from './parkAmBord'
+import { imPolygonSchnell } from './kartenbaustein/geometrie'
 
 export interface Kante { a: P; b: P }
 
@@ -80,8 +81,10 @@ function bordkantenRechnen(flaechen: AvFlaeche[]): Kante[] {
           const p0: P = [a[0] + de * t0, a[1] + dn * t0], q1: P = [a[0] + de * t1, a[1] + dn * t1]
           const m: P = [(p0[0] + q1[0]) / 2, (p0[1] + q1[1]) / 2]
           const p1: P = [m[0] + PRUEF_M * nx, m[1] + PRUEF_M * ny], p2: P = [m[0] - PRUEF_M * nx, m[1] - PRUEF_M * ny]
-          const aussen = imPolygon(p1, s.f.ringe) ? p2 : p1
-          const innen = strassen.some(o => o !== s && inBox(aussen, o.box) && imPolygon(aussen, o.f.ringe))
+          // derselbe Test wie imPolygon, nach Streifen vorsortiert (kartenbaustein/geometrie.ts, 17.11.2026): hier lag beim Übernehmen
+          // einer Strecke rund 90 % der Rechenzeit
+          const aussen = imPolygonSchnell(p1, s.f.ringe) ? p2 : p1
+          const innen = strassen.some(o => o !== s && inBox(aussen, o.box) && imPolygonSchnell(aussen, o.f.ringe))
           if (!innen) { if (!start) start = p0 }
           else if (start) { aus.push({ a: start, b: p0 }); start = null }
           if (k === teile - 1 && start) aus.push({ a: start, b: q1 })
