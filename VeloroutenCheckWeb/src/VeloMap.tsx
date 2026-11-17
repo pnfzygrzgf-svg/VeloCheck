@@ -15,6 +15,7 @@ import { PruefGruppe } from './kartenbaustein/PruefGruppe'
 import { AV_LEGENDE, avArtenLesen } from './e5/daten/anbieter/gemeinsam/avKarte'
 import { QuelleLink, UnfallLegende, ebenenQuelleUrl, objektFenster, objektHtml, objektQuelleUrl, type Stelle } from './kartenbaustein/quellenLink'
 import { EbenenFenster, EbenenZeile, Legende, useFensterLage } from './kartenbaustein/EbenenFenster'
+import { messWerkzeug } from './kartenbaustein/messwerkzeug'
 import { HOVER_RUHE_MS, kartenHover } from './kartenbaustein/hover'
 import { trefferObjekt } from './kartenbaustein/treffer'
 import type { P } from './kartenbaustein/modell'
@@ -538,6 +539,8 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
       return div
     }
     standortKnopf.addTo(map)
+    // Messwerkzeug (Kartenbaustein, 17.11.2026): Zwei Punkte, Ab AV-Kante, Ganze Fläche, Linienzug, Flächeninhalt; unter dem Standortknopf
+    messWerkzeug(map)
     // Klick auf ein Ebenenobjekt abseits der Segmente: Angaben und Quelle; das Segment bleibt über den Knopf im Fenster erreichbar
     const ebenenFenster = (e: L.LeafletMouseEvent): boolean => {
       const { lat, lng } = e.latlng, [ost, nord] = zuLv95(lat, lng), tol = map.distance(e.latlng, map.containerPointToLatLng(e.containerPoint.add([7, 0])))
