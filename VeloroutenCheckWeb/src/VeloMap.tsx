@@ -153,6 +153,7 @@ export const MOBIL_MQ = 'screen and (max-width: 699px)'   // Mobile-Ansicht (ind
 // Farben der AV-Flächen und Parkfelder: farben.ts (ohne Leaflet, auch im Bericht verwendet)
 export { AV_FARBEN, PARK_FARBE, PARKVERBOT_FARBE, ZWEIRAD_FARBE } from './farben'
 import { AV_FARBEN, AV_DECKKRAFT, PARK_FARBE, PARKVERBOT_FARBE, ZWEIRAD_FARBE } from './farben'
+import { vergleichBasis } from './intl'
 export interface AvAnzeige {
   flaechen: { art: string; ringe: { lat: number; lon: number }[][] }[]
   park?: { verbot: boolean; zweirad?: boolean; ringe: { lat: number; lon: number }[][] }[]
@@ -1052,8 +1053,7 @@ export function VeloMap({ fokus, ring, cands, onLineClick, onMapClick, onReady, 
             <EbenenZeile key={u.id} titel={u.titel} hinweis={`${u.titel} (${u.attribution})`} an={ueberAn.has(u.id)} setzen={an => ueberSchalten(u.id, an)}><small>{u.attribution}; {u.erklaerung}; {ebenenStandText(u.id==='relief'?'relief':'kartenbild')}</small><QuelleLink url={ebenenQuelleUrl(u.id, u.attribution, u.url)} mitte={kartenMitte} /></EbenenZeile>
             )})
             for(const a of ASTRA_EBENEN)eintraege.push({id:a.id,titel:a.titel,inhalt:<EbenenZeile key={a.id} titel={a.titel} an={astraAn.has(a.id)} setzen={an=>setAstraAn(s=>{const n=new Set(s);if(an)n.add(a.id);else n.delete(a.id);return n})}><small>{a.attribution}; Datenstand {astraStaende[a.id] ?? 'unbekannt (Metadaten werden geladen)'}; Vollständigkeit unbekannt; alle angebotenen Jahre. Anonymisierte Lage, nur Kartenkontext, keine Wirkung auf die Bewertung. {(astraAn.has(a.id) && unfaelle.stand) || UNFALL_HINWEIS}</small><QuelleLink url={ebenenQuelleUrl(a.id, a.attribution)} mitte={kartenMitte} />{ASTRA_EBENEN.find(x => astraAn.has(x.id))?.id === a.id && <UnfallLegende />}</EbenenZeile>})
-            const kollator=new Intl.Collator('de-CH',{sensitivity:'base',numeric:true})
-            return eintraege.sort((a,b)=>kollator.compare(a.titel,b.titel)).map(e=><Fragment key={e.id}>{e.inhalt}</Fragment>)
+            return eintraege.sort((a,b)=>vergleichBasis(a.titel,b.titel)).map(e=><Fragment key={e.id}>{e.inhalt}</Fragment>)
           })()}
           {(() => {
             const { ohne, spaeter } = ebenenSichtbar(ebenenFuer(stadt, ebenen), ebenen, nachladen)

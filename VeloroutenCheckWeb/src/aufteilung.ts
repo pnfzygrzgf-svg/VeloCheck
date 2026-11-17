@@ -40,6 +40,7 @@ import { parkMassText } from './parkAmBord'
 import { PARK_SCHWELLE } from './parkierung'
 import { HS_UMFAHRUNG_MAX_M, PARK_TIEFE_ANNAHME, PARK_WINKEL_TIEFE, type ParkWinkel } from './breitenmessung'
 import { umweltspurSteigungText, type Steigung } from './steigung'
+import { vergleich } from './intl'
 
 export type TeilArt = 'Trottoir' | 'Haltestelle' | 'Gruen' | 'Parkierung' | 'Veloabstellplatz' | 'Parklet' | 'Sicherheitsstreifen' | 'Velostreifen'
   | 'Pfosten' | 'Radweg' | 'Trennstreifen' | 'Fahrspur' | 'Gemeinsam' | 'Kernfahrbahn' | 'Velostrasse' | 'Tram' | 'Mittelinsel'
@@ -176,7 +177,7 @@ const GRUPPEN: [string, TeilArt[]][] = [
   ['Grün', ['Gruen']],
 ]
 export const TEIL_GRUPPEN: [string, TeilArt[]][] = GRUPPEN.map(([g, xs]) =>
-  [g, [...xs].sort((x, y) => TEIL_LABEL[x].localeCompare(TEIL_LABEL[y], 'de-CH'))])
+  [g, [...xs].sort((x, y) => vergleich(TEIL_LABEL[x], TEIL_LABEL[y]))])
 export const BILDER: Partial<Record<TeilArt, Bild[]>> = {
   // Das Wartehäuschen gehört zur Haltestelle, nicht zum Trottoir
   Trottoir: ['fuss', 'sitzbank'], Gruen: ['baum', 'strauch', 'blumen'], Haltestelle: ['wartehalle', 'ohneWartehalle'],

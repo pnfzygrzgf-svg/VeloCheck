@@ -33,7 +33,7 @@ import { BASEL_DTV_ANNAHME, BASEL_QUELLE, BASEL_TAB4_FUNDSTELLE, BASEL_TAB5_FUND
 import { VeloMap, ISTCOLOR, BREIT_MQ, AV_FARBEN, type Cand, type SectionMarker, type Stop, type MessAnzeige, type FgsBearbeitungAnzeige } from './VeloMap'
 import { zuLv95, zuWgs, type P } from './lv95'
 import { ladeSteigung, achseInRichtungA } from './steigung'
-import { alsKartenDaten, ebenenMischen, haltestellenObjekte, IM_AUSSCHNITT, imUmkreis, obsObjekte, osmTempoObjekte, steigungObjekte, NACHLADEN, type EbeneId, type EbenenDaten, type EbenenObjekt } from './ebenen'
+import { alsKartenDaten, avEbenenObjekt, ebenenMischen, haltestellenObjekte, IM_AUSSCHNITT, imUmkreis, obsObjekte, osmTempoObjekte, steigungObjekte, NACHLADEN, type EbeneId, type EbenenDaten, type EbenenObjekt } from './ebenen'
 import { ladeAvFuer, avQuelle } from './av'
 import { avAusschnittLader, type AvBox } from './kartenbaustein/avAusschnitt'
 import { avKartenStil, avKlasse } from './e5/daten/anbieter/gemeinsam/avKarte'
@@ -2370,9 +2370,9 @@ export default function App() {
     return (s.candIds ?? []).map(id => candById.get(id)).filter((c): c is Cand => !!c)
       .map(c => { const l = c.geom.map(p => zuLv95(p.lat, p.lon)); return gegen.has(c.id) ? l.reverse() : l })
   }
-  const avObjekte = (flaechen: AvFlaeche[], kanton: string | undefined): EbenenObjekt[] => flaechen.filter(f => f.ringe[0]?.length).map(f => ({
-    id: `av:${f.art}:${f.ringe[0][0][0].toFixed(1)},${f.ringe[0][0][1].toFixed(1)}`, klasse: avKlasse(f.art), deckkraft: avKartenStil(f.art).deckkraft,
-    ringe: f.ringe.map(r => r.map(p => zuWgs(p[0], p[1]))), text: kanton === 'Luzern' ? `${f.art.replace('_', ', ')} (Stadt Luzern, Ersatz der AV)` : `${f.art.replace('_', ', ')} (Amtliche Vermessung)` }))
+  // je Fläche nur einmal umgerechnet, LV95 bleibt für die Karte dabei (ebenen.avEbenenObjekt, 17.11.2026)
+  const avObjekte = (flaechen: AvFlaeche[], kanton: string | undefined): EbenenObjekt[] => flaechen.filter(f => f.ringe[0]?.length)
+    .map(f => avEbenenObjekt(f, kanton, avKlasse(f.art), avKartenStil(f.art).deckkraft))
   // AV-Werte je Segment (segmentwerte.ts, Segmenttabelle): aus den Flächen des Abschnitts, sobald sie geladen sind;
   // je Kandidat einmal (Schlüssel = Kandidaten-Kennung), bei «Quellen aktualisieren» und «Karte leeren» geleert
   const [segmentAv, setSegmentAv] = useState<Map<number, SegmentAv>>(new Map())

@@ -51,7 +51,18 @@ const inBox = (p: P, x: Box) => p[0] >= x[0] && p[0] <= x[2] && p[1] >= x[1] && 
 // Teil an eine andere Strassenfläche grenzt (Einmündung), fiel sonst ganz weg, wenn ihre Mitte
 // zufällig in der Einmündung lag. Aufeinanderfolgende Bord-Stücke werden wieder zusammengefügt.
 const STUECK_M = 2
+// Je AV-Liste nur einmal rechnen (17.11.2026): viele Messungen rufen bordkanten für dieselbe Liste auf (Vorgabewert der Parameter),
+// beim Laden eines Falls war das gut ein Viertel der Rechenzeit. Gemerkt wird mit der Länge der Liste; wächst sie, wird neu gerechnet.
+// Die Rückgabe ist dieselbe Liste: Aufrufer verändern sie nicht.
+const bordkantenGemerkt = new WeakMap<AvFlaeche[], { n: number; kanten: Kante[] }>()
 export function bordkanten(flaechen: AvFlaeche[]): Kante[] {
+  const g = bordkantenGemerkt.get(flaechen)
+  if (g && g.n === flaechen.length) return g.kanten
+  const kanten = bordkantenRechnen(flaechen)
+  bordkantenGemerkt.set(flaechen, { n: flaechen.length, kanten })
+  return kanten
+}
+function bordkantenRechnen(flaechen: AvFlaeche[]): Kante[] {
   const strassen = flaechen.filter(f => f.art === 'Strasse_Weg' && f.ringe.length && f.ringe[0].length >= 3)
     .map(f => ({ f, box: box(f.ringe) }))
   const aus: Kante[] = []

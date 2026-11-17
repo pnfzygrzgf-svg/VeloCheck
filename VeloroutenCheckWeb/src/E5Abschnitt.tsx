@@ -4,10 +4,11 @@ import { e5BelegQuelle, e5QuellenAusfall, type E5Beleg } from './e5'
 import { numDE } from './csv'
 import { useDatenstaende } from './Datenstaende'
 import { zeitText } from './datenstand'
+import { zahlDe } from './intl'
 
 export function E5Abschnitt({s,druck=false}:{s:Section;aendern?:(p:Partial<Section>)=>void;druck?:boolean}) {
  const staende=useDatenstaende()
- const wertText=(b:E5Beleg)=>b.feld==='dtv'&&Number.isFinite(Number(b.wert))?Math.round(Number(b.wert)).toLocaleString('de-CH'):String(b.wert)
+ const wertText=(b:E5Beleg)=>b.feld==='dtv'&&Number.isFinite(Number(b.wert))?zahlDe(Math.round(Number(b.wert))):String(b.wert)
  const vorschlagText=(b:E5Beleg)=>`${b.feld==='dtv'?'Motorfahrzeug-DTV':b.feld==='speed'?'Tempo':b.feld==='hierarchie'?'Strassenklassierung':'Verkehrszone'}: ${wertText(b)}${b.feld==='dtv'?' Fz/Tag':b.feld==='speed'?' km/h':''}`
  const mitStand=(b:E5Beleg):E5Beleg=>{const q=staende.find(q=>q.url.split('?')[0]===b.url.split('?')[0]);return !b.bestaetigt&&b.datenstand==='unbekannt'&&q&&q.abgerufen===b.abgerufen?{...b,datenstand:q.datenstand}:b}
  const belege=[...Object.values(s.e5?.belege??{}).filter(b=>b && !(s.e5Auswahl??s.e5Bestaetigt)?.[b.feld as 'dtv'|'speed'] && !['manuell','bestaetigt'].includes(s.quelle[b.feld as 'dtv'|'speed']??'') && (b.feld!=='dtv'&&b.feld!=='speed'||s[b.feld]===b.wert)),...Object.values(s.e5Auswahl??s.e5Bestaetigt??{})].filter((x):x is E5Beleg=>!!x)

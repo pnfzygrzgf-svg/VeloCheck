@@ -3,6 +3,7 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 import { E6_DIENSTE } from './e5/daten/anbieter/gemeinsam/e6'
 import { datenStaende, standAbonnieren, standText, type DatenStand } from './datenstand'
 import type { Section } from './strecke'
+import { vergleich } from './intl'
 export const useDatenstaende=()=>useSyncExternalStore(standAbonnieren,datenStaende,datenStaende)
 const THEMEN:Record<string,string>={hoehenkurven:'Höhenkurven',av:'Amtliche Vermessung',gebiet:'Gebietszuordnung',kartenbild:'Kartenbilder',orthofoto:'Luftbild',luftbild:'Markierungserkennung im Luftbild',markierung:'Velostreifen (Markierungsplan)',haltestellen:'ÖV-Haltestellen',bav:'ÖV-Haltestellen BAV',oev:'ÖV-Linien',routennetz:'Routentyp',velostrasse:'Velostrassen',tempo:'Tempo',dtv:'Verkehrsmenge (örtlich)',npvm:'Verkehrsmenge (NPVM, modelliert)',tram:'Tram',tramTlm:'Tramgleise (swissTLM3D)',strasseTlm:'Strassenklassen (swissTLM3D)',bauzonen:'Bauzonen',velozaehlungen:'Velozählungen',lsa:'Lichtsignalanlagen',zonen:'Verkehrszonen',parkfelder:'Parkierung',fussnetz:'Fussverkehrsnetz',steigung:'Höhenprofile',obs:'Überholabstände',relief:'Relief',hierarchie:'Strassenhierarchie',osm:'Strassennetz und OSM-Angaben',unfaelle:'Unfälle'}
 
@@ -58,7 +59,7 @@ export function Datenstaende({druck=false,section,flugjahr,avKanton,avImBild=fal
  const ss=useDatenstaende()
  if(!ss.length)return null
  const themen={...THEMEN,...Object.fromEntries(E6_DIENSTE.map(d=>[d.id,d.art==='beleuchtung'?'Beleuchtung':d.art==='taktil'?'Taktile Markierungen':'Fuss- und Velowegnetz']))}
- const sortiert:Zeile[]=ss.map(s=>({...s,...(druck&&flugjahr&&s.ebene==='orthofoto'?{datenstand:`${flugjahr} (Flugjahr)`}:{}),thema:themen[s.ebene??'']??'Weitere Quellen'})).sort((a,b)=>a.thema.localeCompare(b.thema,'de-CH')||a.name.localeCompare(b.name,'de-CH'))
+ const sortiert:Zeile[]=ss.map(s=>({...s,...(druck&&flugjahr&&s.ebene==='orthofoto'?{datenstand:`${flugjahr} (Flugjahr)`}:{}),thema:themen[s.ebene??'']??'Weitere Quellen'})).sort((a,b)=>vergleich(a.thema,b.thema)||vergleich(a.name,b.name))
  if(druck){
   if(!section)return <Tabelle zeilen={sortiert} />
   // Bericht: nur, was in Bewertung, Planung oder Kartenbild eingeht, wie in den anderen Rechnern; alle Geladenen zeigt die App
@@ -69,7 +70,7 @@ export function Datenstaende({druck=false,section,flugjahr,avKanton,avImBild=fal
   if(flugjahr&&!drin.some(s=>s.ebene==='orthofoto'))drin.push({id:'bericht.swissimage',name:'Luftbild SWISSIMAGE · swisstopo',url:'https://www.swisstopo.admin.ch/de/orthobilder-swissimage-10-cm',ebene:'orthofoto',datenstand:`${flugjahr} (Flugjahr)`,vollstaendigkeit:'unbekannt',abgerufen:new Date().toISOString(),status:'geladen',thema:themen.orthofoto??'Luftbild'})
   // Die AV kommt aus dem Speicher des Abschnitts oder einem früheren Lauf: dann gibt es keinen Abruf zu melden, die Quelle bleibt zu nennen
   if(avKanton&&ebenen.has('av')&&!drin.some(s=>s.ebene==='av'))drin.push({id:'bericht.av',name:avQuelle(avKanton),url:avQuelleUrl(avKanton),ebene:'av',datenstand:'unbekannt',vollstaendigkeit:'unbekannt',abgerufen:'',status:'geladen',thema:themen.av,standHinweis:'Datenstand unbekannt: Werte aus dem gespeicherten Abschnitt oder einem früheren Abruf'})
-  drin.sort((a,b)=>a.thema.localeCompare(b.thema,'de-CH')||a.name.localeCompare(b.name,'de-CH'))
+  drin.sort((a,b)=>vergleich(a.thema,b.thema)||vergleich(a.name,b.name))
   return drin.length?<Tabelle zeilen={drin} />:<p className="klein">keine (alle Angaben von Hand)</p>
  }
  const fehler=ss.filter(s=>s.status==='fehler').length

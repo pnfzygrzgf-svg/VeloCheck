@@ -10,11 +10,12 @@ import { E6_DIENSTE, e6Legende } from './e5/daten/anbieter/gemeinsam/e6'
 // Plan und Liste aller Ebenen: _lokal/kartenebenen-quellen-plan.md (V1–V17). Gleiche Farbstufen wie fgsCheck/SichtweitenCheck.
 
 import type { LL } from './geo'
-import { zuLv95, type P } from './lv95'
+import { zuLv95, zuWgs, type P } from './lv95'
 import { AUSSCHNITT_ZOOM, BAUZONEN, STRASSENKLASSEN_TLM } from './kartenbaustein/ebenenAusschnitt'
 import { AV_LEGENDE } from './e5/daten/anbieter/gemeinsam/avKarte'
 import type { KartenObjekt } from './kartenbaustein/modell'
 import type { Stadt } from './fuehrungsform'
+import { vergleichBasis, zahlDe } from './intl'
 
 export type EbeneId = `e6.${string}` | 'velozaehlungen' | 'bav' | 'tramTlm' | 'strasseTlm' | 'bauzonen' | 'npvm' | 'zonen' | 'lsa' | 'routennetz' | 'tempo' | 'dtv' | 'velostrasse' | 'strassentyp' | 'hierarchie' | 'haltestellen' | 'oev' | 'luftbild' | 'obs'
   | 'parkfelder' | 'fussnetz' | 'av' | 'blockmodelle' | 'wartehallen' | 'markierung' | 'steigung' | 'gelaende' | 'bestand'
@@ -35,6 +36,7 @@ export interface EbenenObjekt {
   deckkraft?: number       // Füllung einer Fläche (Standard 0,3)
   symbol?: string          // Zeichen eines Punkts, wenn es nicht aus der Legende kommt (z. B. Zählstelle «Z»)
   hoehenprofil?: import('./hoehenprofil/modell').HoehenProfil
+  ringeLv?: P[][]          // Flächen, die schon in LV95 vorliegen (AV): die Karte nimmt sie unverändert statt ringe zurückzurechnen
 }
 export type EbenenDaten = Partial<Record<EbeneId, EbenenObjekt[]>>
 /** Gemeinsame Form der Kartenebenen (LV95). Die Quellen des VeloroutenCheck lesen in Grad, die Karte zeichnet diese Form */
@@ -42,8 +44,28 @@ export type KartenEbenenObjekt = KartenObjekt<import('./hoehenprofil/modell').Ho
 export type KartenDaten = Partial<Record<EbeneId, KartenEbenenObjekt[]>>
 type MitObjekten = Partial<Record<EbeneId, readonly unknown[]>>
 const inLv95 = (l: LL): P => zuLv95(l.lat, l.lon)
-export function alsKartenObjekt({ linien, punkt, ringe, ...rest }: EbenenObjekt): KartenEbenenObjekt {
-  return { ...rest, ...(linien ? { linien: linien.map(l => l.map(inLv95)) } : {}), ...(punkt ? { punkt: inLv95(punkt) } : {}), ...(ringe ? { ringe: ringe.map(r => r.map(inLv95)) } : {}) }
+// Je Objekt nur einmal umrechnen (17.11.2026): die Karte bekommt bei jeder geladenen Ebene alle Objekte neu, rechnete sie aber
+// jedes Mal wieder nach LV95 um. Die Objekte werden nach dem Anlegen nicht mehr verändert.
+const kartenObjektGemerkt = new WeakMap<EbenenObjekt, KartenEbenenObjekt>()
+export function alsKartenObjekt(o: EbenenObjekt): KartenEbenenObjekt {
+  const g = kartenObjektGemerkt.get(o)
+  if (g) return g
+  const { linien, punkt, ringe, ringeLv, ...rest } = o
+  const k: KartenEbenenObjekt = { ...rest, ...(linien ? { linien: linien.map(l => l.map(inLv95)) } : {}), ...(punkt ? { punkt: inLv95(punkt) } : {}),
+    ...(ringeLv ? { ringe: ringeLv } : ringe ? { ringe: ringe.map(r => r.map(inLv95)) } : {}) }
+  kartenObjektGemerkt.set(o, k)
+  return k
+}
+/** Fläche der amtlichen Vermessung als Ebenenobjekt; je Fläche (und Kanton) nur einmal in Grad umgerechnet, LV95 bleibt für die Karte dabei */
+const avObjektGemerkt = new WeakMap<object, { luzern: boolean; o: EbenenObjekt }>()
+export function avEbenenObjekt(f: { art: string; ringe: P[][] }, kanton: string | undefined, klasse: string, deckkraft: number | undefined): EbenenObjekt {
+  const luzern = kanton === 'Luzern', g = avObjektGemerkt.get(f)
+  if (g && g.luzern === luzern && g.o.klasse === klasse && g.o.deckkraft === deckkraft) return g.o
+  const o: EbenenObjekt = { id: `av:${f.art}:${f.ringe[0][0][0].toFixed(1)},${f.ringe[0][0][1].toFixed(1)}`, klasse, deckkraft,
+    ringe: f.ringe.map(r => r.map(p => zuWgs(p[0], p[1]))), ringeLv: f.ringe,
+    text: luzern ? `${f.art.replace('_', ', ')} (Stadt Luzern, Ersatz der AV)` : `${f.art.replace('_', ', ')} (Amtliche Vermessung)` }
+  avObjektGemerkt.set(f, { luzern, o })
+  return o
 }
 export const alsKartenDaten = (d: EbenenDaten): KartenDaten =>
   Object.fromEntries(Object.entries(d).map(([k, liste]) => [k, (liste ?? []).map(alsKartenObjekt)])) as KartenDaten
@@ -168,7 +190,7 @@ export const ebenenFuer = (stadt: Stadt | 'schweiz', daten?: MitObjekten): Ebene
   return EBENEN.filter(e =>
     (!e.id.startsWith('e6.') || Object.prototype.hasOwnProperty.call(daten ?? {}, e.id) || quellen.has(e.id)) &&
     (!!daten?.[e.id]?.length || !e.staedte || stadt !== 'schweiz' && e.staedte.includes(stadt)))
-    .sort((a, b) => new Intl.Collator('de-CH', { sensitivity: 'base', numeric: true }).compare(a.titel, b.titel))
+    .sort((a, b) => vergleichBasis(a.titel, b.titel))
 }
 export const ebenenQuelle = (e: EbeneDef, stadt: Stadt|'schweiz'): string => {
   const verwendet = datenStaende().filter(s => s.ebene === e.id)
@@ -192,7 +214,7 @@ export function ebenenMischen(alt: EbenenDaten, neu: EbenenDaten | undefined): E
   return out
 }
 
-const tausender = (n: number) => Math.round(n).toLocaleString('de-CH').replace(/[’']/g, ' ')
+const tausender = (n: number) => zahlDe(Math.round(n)).replace(/[’']/g, ' ')
 export const dtvText = (n: number) => tausender(n)
 
 /** Linien-Objekt einer Quelle mit Tempo-Wert */

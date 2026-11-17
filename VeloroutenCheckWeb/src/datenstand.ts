@@ -1,6 +1,7 @@
 import { avPublikationsstaende, bernProduktStand, bernProduktUrl, AV_STAENDE_URL } from './e5/daten/anbieter/gemeinsam/metadaten'
 import { zhDatenstand } from './e5/daten/anbieter/gemeinsam/zuerich'
 import { npvmMetadaten } from './e5/daten/anbieter/npvm'
+import { vergleich, vergleichZahl } from './intl'
 
 export interface DatenStand { id: string; name: string; url: string; ebene?: string; datenstand: string; vollstaendigkeit: string; abgerufen: string; status: 'geladen'|'teilweise'|'fehler'; fehler?: string; geladeneZellen?: number; teilfehler?: { zelle: string; url: string; fehler: string }[] }
 let liste: DatenStand[] = []
@@ -18,7 +19,7 @@ let uebernahmeOffen = false
 const kopieTeile = () => new Map([...teilQuellen].map(([id, teile]) => [id, new Map(teile)]))
 function merkenUebernommen() { uebernommeneListe = liste; uebernommeneTeile = kopieTeile() }
 function eintragen(v: DatenStand) {
- liste = [...liste.filter(x => x.id !== v.id), v].sort((a, b) => a.name.localeCompare(b.name, 'de-CH'))
+ liste = [...liste.filter(x => x.id !== v.id), v].sort((a, b) => vergleich(a.name, b.name))
  if (!uebernahmeOffen) merkenUebernommen()
  for (const f of listener) f()
 }
@@ -45,7 +46,7 @@ export function meldeTeilQuelle(id: string, name: string, url: string, ebene: st
  if (generation !== lauf) return
  const teile = new Map(teilQuellen.get(id) ?? [])
  teile.set(teil.zelle, teil); teilQuellen.set(id, teile)
- const alle = [...teile.values()].sort((a, b) => a.zelle.localeCompare(b.zelle, 'de-CH', { numeric: true }))
+ const alle = [...teile.values()].sort((a, b) => vergleichZahl(a.zelle, b.zelle))
  const gut = alle.filter(t => !t.fehler), schlecht = alle.filter(t => t.fehler)
  eintragen({ id, name, url, ebene, datenstand: gut.length ? [...new Set(gut.map(t => t.datenstand))].join(' / ') : 'unbekannt',
   vollstaendigkeit: 'unbekannt', abgerufen: alle.map(t => t.abgerufen).sort()[alle.length - 1],
@@ -56,8 +57,12 @@ const obj=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Ar
 const datum=(x:unknown)=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}(T|$)/.test(x)&&Number.isFinite(Date.parse(x))?x.slice(0,10).split('-').reverse().join('.'):null
 const TAG_FORM={day:'2-digit',month:'2-digit',year:'numeric'} as const
 /** Datum und Zeit einheitlich mit zweistelligem Tag und Monat, wie das Datum des Berichts */
-export const zeitText=(x:string|number)=>new Date(x).toLocaleString('de-CH',{...TAG_FORM,hour:'2-digit',minute:'2-digit',second:'2-digit'})
-const tag=(x:unknown)=>typeof x==='number'&&x>0&&Number.isFinite(x)?new Date(x).toLocaleDateString('de-CH',TAG_FORM):null
+// Formatierer einmal anlegen (17.11.2026): toLocaleString baut bei jedem Aufruf einen neuen, das kostete beim Übernehmen einer
+// Strecke rund ein Siebtel der Rechenzeit (die Datenstände zeichnen sich bei jeder Antwort neu). Gleiche Ausgabe wie vorher.
+const ZEIT_FORM=new Intl.DateTimeFormat('de-CH',{...TAG_FORM,hour:'2-digit',minute:'2-digit',second:'2-digit'}),TAG_FORMAT=new Intl.DateTimeFormat('de-CH',TAG_FORM)
+const gueltig=(d:Date)=>Number.isFinite(d.getTime())
+export const zeitText=(x:string|number)=>{const d=new Date(x);return gueltig(d)?ZEIT_FORM.format(d):String(d)}
+const tag=(x:unknown)=>typeof x==='number'&&x>0&&Number.isFinite(x)?TAG_FORMAT.format(new Date(x)):null
 /** Dienstnamen stehen ohne Umlaute im Pfad; im Bericht in normaler Schreibweise */
 const dienstName=(x:string)=>x.replace(/Hoechst/g,'Höchst').replace(/Flaechen/g,'Flächen').replace(/Parkplaetze/g,'Parkplätze').replace(/oeffentlich/g,'öffentlich').replace(/\bOeV\b/g,'ÖV')
 const STADT_NAME:Record<string,string>={bern:'Bern',zurich:'Zürich',basel:'Basel',luzern:'Luzern'}
