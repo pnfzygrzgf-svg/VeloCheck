@@ -36,6 +36,7 @@ import { ladeSteigung, achseInRichtungA } from './steigung'
 import { alsKartenDaten, avEbenenObjekt, ebenenMischen, haltestellenObjekte, IM_AUSSCHNITT, imUmkreis, obsObjekte, osmTempoObjekte, steigungObjekte, NACHLADEN, type EbeneId, type EbenenDaten, type EbenenObjekt } from './ebenen'
 import { ladeAvFuer, avQuelle } from './av'
 import { avAusschnittLader, type AvBox } from './kartenbaustein/avAusschnitt'
+import { messWerkzeugFuer, type MessZiel } from './kartenbaustein/messwerkzeug'
 import { avKartenStil, avKlasse } from './e5/daten/anbieter/gemeinsam/avKarte'
 import { BLOCKMODELLE_RAND_M, blockText, ladeBlockmodelle } from './blockmodelle'
 import Strassensuche from './Strassensuche'
@@ -1627,7 +1628,7 @@ function SoFunktionierts() {
         {/* seit 13.11.2026: Ablauf in drei Schritten (Plan «Ablauf Bestand → Planung», X7) */}
         <li><b>Schritt 1, Bewerten</b> (Ansicht «Bewerten»): Kopfzeile oder Nummer auf der Karte öffnet einen Abschnitt. Tempo,
           Verkehrsmenge, Routentyp und je Seite Führungsform, Breite, Parkierung und Haltestelle prüfen. Die Herkunft steht am Chip; was
-          nicht stimmt, lässt sich von Hand ändern, auch je Segment in der Klappe «Segmente». «📏 Am Luftbild messen» misst eine Breite.
+          nicht stimmt, lässt sich von Hand ändern, auch je Segment in der Klappe «Segmente». «📏 Am Luftbild messen» öffnet das Messwerkzeug der Karte; «übernehmen» schreibt die gemessene Breite ins Feld.
           Die Note rechnet sofort neu.</li>
         <li><b>Schritt 2, Bestand</b> (Ansicht «Planen», Reiter «Bestand»): Der Querschnitt von heute lässt sich je Segment Element für
           Element prüfen und mit 📏 an der amtlichen Vermessung und am Luftbild messen, ebenso Anfang und Ende einer
@@ -1820,13 +1821,14 @@ interface Messung {
   // 'querschnitt' (seit 12.11.2026, Etappe E5): Element für Element in den Querschnitt von heute DIESES Segments
   // (SegmentHand.querschnitt), mit plan/ziel 'heute'/teilNr wie beim Abschnitt; 'plan' (seit Etappe E8): in die Planung dieses
   // Segments von Hand (Section.segmentPlanung[candId].aufteilung), mit plan/ziel 'plan'
-  segment?: { candId: number; way: 'rechts' | 'links'; ziel: 'breite' | 'inselBreite' | 'inselLaenge' | 'trottoir' | 'querschnitt' | 'plan'; nr?: string }
+  segment?: { candId: number; way: 'rechts' | 'links'; ziel: 'querschnitt' | 'plan'; nr?: string }
   // Haltestellenmarkierung (seit 14.11.2026, Plan Ablauf Bestand/Planung K5): Anfang und Ende als zwei Punkte (modus 'hand'), je an der
   // AV-Bordkante gefangen, sonst am Klickpunkt (kante je Punkt, für den Vermerk «ohne AV-Kante»); seite: in der Segmenttabelle gewählte
   // Seite (Hinweis, wenn die Punkte auf der anderen liegen); ersetzt: Kennung der Messung, die «neu messen» ersetzt; ohneAv: Stadt ohne AV
   halt?: { kante: boolean[]; seite?: 'A' | 'B'; ersetzt?: string; ohneAv?: boolean }
 }
-export type SegmentMessZiel = NonNullable<Messung['segment']>['ziel']
+/** Feld der Segmenttabelle, das 📏 misst (seit 17.11.2026 mit dem Messwerkzeug der Karte, App.segmentMessen) */
+export type SegmentMessZiel = 'breite' | 'inselBreite' | 'inselLaenge' | 'trottoir'
 
 export default function App() {
   const [sections, setSections] = useState<Section[]>([defaultSection()])
@@ -2837,10 +2839,13 @@ export default function App() {
       .filter(Boolean).join(' · '),
   } : null), [planAv, sections])
 
-  const messungStarten = (secId: number, seite: 'A' | 'B', plan = false, teil?: { ziel: 'plan' | 'heute'; nr?: number }, segment?: Messung['segment']) => {
+  // Element für Element (plan) mit der eigenen Leiste; die Breite einer Seite bzw. ein Feld der Segmenttabelle misst seit 17.11.2026 das
+  // Messwerkzeug der Karte (breiteMessen, segmentMessen)
+  const messungStarten = (secId: number, seite: 'A' | 'B', teil?: { ziel: 'plan' | 'heute'; nr?: number }, segment?: Messung['segment']) => {
     const map = mapRef.current
     if (!map) return
     setTeilModus(false)
+    messWerkzeugFuer(map)?.aus()
     const idx = sections.findIndex(s => s.id === secId)
     if (idx < 0) return
     // Die Bordsteinkanten kommen für das, was nach abschnittInsBild im Bild ist. In den Querschnitt eines Segments
@@ -2850,14 +2855,10 @@ export default function App() {
     const b = map.getBounds()
     const { e, n, r } = ziel ? avAusschnitt(ziel[0][0], ziel[0][1], ziel[1][0], ziel[1][1])
       : avAusschnitt(b.getSouth(), b.getWest(), b.getNorth(), b.getEast())
-    // Formen, deren Breite die ganze Fläche ist (Velostrasse, Wege): Messart «Ganze Fläche» vorgewählt
-    const f = seite === 'A' ? seiteA(sections[idx]) : seiteB(sections[idx])
-    const flaeche = FLAECHEN_FORMEN.includes(f.ist as IstFuehrungsform)
-    const segTitel = segment ? `Segment ${segment.nr ?? ''}${segment.ziel === 'breite' ? `, Seite ${seite}` : segment.ziel === 'trottoir' ? ` · Trottoir ${seite}` : segment.ziel === 'inselBreite' ? ' · Inselbreite' : segment.ziel === 'querschnitt' ? ' · heute' : segment.ziel === 'plan' ? ' · Planung' : ' · Insellänge'}` : null
-    setMessung({ secId, seite, titel: segTitel ?? (plan ? `Abschnitt ${idx + 1}` : `Abschnitt ${idx + 1}, Seite ${seite}`),
-      modus: segment && segment.ziel !== 'querschnitt' && segment.ziel !== 'plan' ? (segment.ziel === 'breite' ? 'kante' : 'hand') : plan ? 'hand' : flaeche ? 'flaeche' : 'kante', kanten: [], laden: true, punkte: [],
+    const segTitel = segment ? `Segment ${segment.nr ?? ''}${segment.ziel === 'querschnitt' ? ' · heute' : ' · Planung'}` : null
+    setMessung({ secId, seite, titel: segTitel ?? `Abschnitt ${idx + 1}`, modus: 'hand', kanten: [], laden: true, punkte: [],
       ...(segment ? { segment } : {}),
-      ...(plan ? { plan: true, teilArt: 'Trottoir' as TeilArt, ziel: teil?.ziel ?? 'plan', teilNr: teil?.nr, wie: teil?.nr != null ? 'teil' as const : 'neu' as const } : {}) })
+      plan: true, teilArt: 'Trottoir' as TeilArt, ziel: teil?.ziel ?? 'plan', teilNr: teil?.nr, wie: teil?.nr != null ? 'teil' as const : 'neu' as const })
     void messAvLaden(e, n, r)
   }
   // Karte weit verschoben → Bordsteinkanten um die neue Mitte nachladen.
@@ -2992,39 +2993,51 @@ export default function App() {
     setMsg(ziel === 'neu' ? `${numDE(wert, 2)} m als neues Element «${TEIL_LABEL[m.teilArt ?? 'Trottoir']}» in der Planung eingefügt; weiter messen oder «Fertig».`
       : `${numDE(wert, 2)} m als Breite von Element ${(m.teilNr ?? 0) + 1} in der Planung übernommen; weiter messen oder «Fertig».`, 'ok')
   }
-  const messungUebernehmen = () => {
-    const m = messungRef.current
-    if (!m?.ergebnis) return
-    // In ein Feld der Segmenttabelle (Breite je Way-Seite, Herkunft «gemessen»; Insel von Hand)
-    if (m.segment) {
-      if (m.segment.ziel === 'querschnitt' || m.segment.ziel === 'plan') return   // läuft über messungAlsTeil (Element für Element)
-      const c = candsRef.current.find(x => x.id === m.segment!.candId)
-      if (!c) { setMessung(null); return }
-      // seit 14.11.2026 über handSetzen: hat das Segment einen Querschnitt von heute von Hand, geht der Wert in dessen Element (K3a)
-      const wert = aufZentimeter(m.ergebnis.breite), w = m.segment.way
-      const insel = c.hand?.insel ?? { breite: 2, laenge: 10 }
-      // Codeprüfung 16.11.2026 (VC5): dieselben Grenzen wie die Fall-Datei (fallDatei.handGueltig); sonst liess sich der Fall danach nicht laden
-      const [min, max, text] = m.segment.ziel === 'breite' ? [0, 10, 'Breite 0 bis 10 m'] : m.segment.ziel === 'trottoir' ? [0, 20, 'Trottoir 0 bis 20 m']
-        : m.segment.ziel === 'inselBreite' ? [0.01, 12, 'Inselbreite über 0 bis 12 m'] : [1, 60, 'Insellänge 1 bis 60 m']
-      const pruef = m.segment.ziel === 'inselLaenge' ? Math.round(wert) : wert
-      if (!(pruef >= min && pruef <= max)) { setMessung(null); setMsg(`${numDE(wert, 2)} m gemessen, nicht übernommen: ${text}.`, 'info'); return }
-      const patch: Partial<SegmentHand> = m.segment.ziel === 'breite' ? { breite: { [w]: wert }, breiteGemessen: { ...(c.hand?.breiteGemessen ?? {}), [w]: true } }
-        : m.segment.ziel === 'trottoir' ? { trottoir: { [w]: wert } }
-        : { insel: m.segment.ziel === 'inselBreite' ? { ...insel, breite: wert } : { ...insel, laenge: Math.round(wert) } }
-      segmentHandSetzen(c.id, handSetzen(c.hand, patch, handKontext(c)))
-      setMessung(null)
-      setMsg(`${numDE(wert, 2)} m gemessen (${m.titel}) und ins Segment übernommen.`, 'ok')
-      return
-    }
-    // Velostrasse: die Breite ist das Fahrband ohne Parkierung (Q 9) → je Seite mit Parkierung 1,90 m weg
-    const s = sections.find(x => x.id === m.secId)
-    const f = s && (m.seite === 'A' ? seiteA(s) : seiteB(s))
-    const parkWeg = m.modus === 'flaeche' && s && f?.ist === 'Velostrasse'
-      ? 1.9 * ([seiteA(s), ...(s.richtung === 'beide' ? [seiteB(s)] : [])].filter(x => x.parkenRechts === 'ja').length) : 0
-    const wert = aufZentimeter(Math.max(0, m.ergebnis.breite - parkWeg))
-    setSections(prev => prev.map(s => (s.id === m.secId ? setzeGemesseneBreite(s, m.seite, wert) : s)))
-    setMessung(null)
-    setMsg(`Breite ${numDE(wert, 2)} m gemessen (${m.titel})${parkWeg ? `, ohne Parkierung ${numDE(parkWeg, 2)} m` : ''}.`, 'ok')
+  // ── Breite messen mit dem Messwerkzeug der Karte (seit 17.11.2026; vorher eigene Leiste «Breite messen») ──────────────────────────
+  // Abschnitt bzw. Segment ins Bild, Messart vorgewählt wie bisher, «übernehmen» schreibt ins Feld und schliesst das Werkzeug.
+  const kartenMessen = (art: 'kante' | 'flaeche' | 'hand', ziel: MessZiel) => {
+    const map = mapRef.current, mw = messWerkzeugFuer(map)
+    if (!map || !mw) return
+    setTeilModus(false); setMessung(null); setQsa(null)
+    mw.starten(art, ziel)
+  }
+  // «📏 Am Luftbild messen» einer Seite: Velostrasse und Wege mit «Ganze Fläche», sonst ab der AV-Kante. Velostrasse: die Breite ist das
+  // Fahrband ohne Parkierung (Q 9), mit «Ganze Fläche» gemessen je Seite mit Parkierung 1,90 m weg
+  const breiteMessen = (secId: number, seite: 'A' | 'B') => {
+    const idx = sections.findIndex(s => s.id === secId), map = mapRef.current
+    if (idx < 0 || !map) return
+    abschnittInsBild(map, sections[idx])
+    const f = seite === 'A' ? seiteA(sections[idx]) : seiteB(sections[idx])
+    const titel = `Abschnitt ${idx + 1}, Seite ${seite}`
+    const zusatz = f.ist === 'Velostrasse' ? ' (mit «Ganze Fläche»: ohne Parkierung, 1,90 m je Seite mit Parkierung)' : ''
+    kartenMessen(FLAECHEN_FORMEN.includes(f.ist as IstFuehrungsform) ? 'flaeche' : 'kante', { text: `Breite ${titel}${zusatz}`, schliessen: true,
+      setzen: (gemessen, { form }) => {
+        const s = sectionsRef.current.find(x => x.id === secId)
+        const fs = s && (seite === 'A' ? seiteA(s) : seiteB(s))
+        const parkWeg = form === 'flaeche' && s && fs?.ist === 'Velostrasse'
+          ? 1.9 * ([seiteA(s), ...(s.richtung === 'beide' ? [seiteB(s)] : [])].filter(x => x.parkenRechts === 'ja').length) : 0
+        const wert = aufZentimeter(Math.max(0, gemessen - parkWeg))
+        setSections(prev => prev.map(x => (x.id === secId ? setzeGemesseneBreite(x, seite, wert) : x)))
+        setMsg(`Breite ${numDE(wert, 2)} m gemessen (${titel})${parkWeg ? `, ohne Parkierung ${numDE(parkWeg, 2)} m` : ''}.`, 'ok')
+      } })
+  }
+  // Wert in ein Feld der Segmenttabelle (Breite je Way-Seite, Herkunft «gemessen»; Trottoir; Insel von Hand). Codeprüfung 16.11.2026
+  // (VC5): dieselben Grenzen wie die Fall-Datei (fallDatei.handGueltig); ausserhalb bleibt das Werkzeug offen und meldet es
+  const segmentFeldSetzen = (candId: number, way: 'rechts' | 'links', ziel: SegmentMessZiel, titel: string, gemessen: number): boolean => {
+    const c = candsRef.current.find(x => x.id === candId)
+    if (!c) return true
+    // seit 14.11.2026 über handSetzen: hat das Segment einen Querschnitt von heute von Hand, geht der Wert in dessen Element (K3a)
+    const wert = aufZentimeter(gemessen), insel = c.hand?.insel ?? { breite: 2, laenge: 10 }
+    const [min, max, text] = ziel === 'breite' ? [0, 10, 'Breite 0 bis 10 m'] : ziel === 'trottoir' ? [0, 20, 'Trottoir 0 bis 20 m']
+      : ziel === 'inselBreite' ? [0.01, 12, 'Inselbreite über 0 bis 12 m'] : [1, 60, 'Insellänge 1 bis 60 m']
+    const pruef = ziel === 'inselLaenge' ? Math.round(wert) : wert
+    if (!(pruef >= min && pruef <= max)) { setMsg(`${numDE(wert, 2)} m gemessen, nicht übernommen: ${text}.`, 'info'); return false }
+    const patch: Partial<SegmentHand> = ziel === 'breite' ? { breite: { [way]: wert }, breiteGemessen: { ...(c.hand?.breiteGemessen ?? {}), [way]: true } }
+      : ziel === 'trottoir' ? { trottoir: { [way]: wert } }
+      : { insel: ziel === 'inselBreite' ? { ...insel, breite: wert } : { ...insel, laenge: Math.round(wert) } }
+    segmentHandSetzen(c.id, handSetzen(c.hand, patch, handKontext(c)))
+    setMsg(`${numDE(wert, 2)} m gemessen (${titel}) und ins Segment übernommen.`, 'ok')
+    return true
   }
   // ── Haltestellenmarkierung messen (seit 14.11.2026, Plan Ablauf Bestand/Planung K5, Entscheid 8; haltestelleGemessen.ts) ──────────
   // Aus der Liste im Reiter «Bestand» (neue Messung oder «neu messen») und aus den Zeilen «Haltestelle A/B» der Segmenttabelle (Seite
@@ -3455,7 +3468,11 @@ export default function App() {
     if (!sec || !z) { setMsg('Messen: das Segment zuerst in die Strecke übernehmen.', 'info'); return }
     // Trottoir und Insel misst man an den AV-Flächen: die Kartenebene «Amtliche Vermessung» einschalten (Nutzerwunsch 12.11.2026)
     if (ziel !== 'breite') setEbeneEin(v => ({ id: 'av', n: v.n + 1 }))
-    messungStarten(sec.id, (z.aWay === way ? 'A' : 'B'), false, undefined, { candId, way, ziel, nr: segmentNummern.get(candId) })
+    const map = mapRef.current, geom = candsRef.current.find(c => c.id === candId)?.geom
+    if (map && geom?.length) punkteInsBild(map, geom)
+    const seite = z.aWay === way ? 'A' : 'B', nr = segmentNummern.get(candId) ?? ''
+    const titel = `Segment ${nr}${ziel === 'breite' ? `, Seite ${seite}` : ziel === 'trottoir' ? ` · Trottoir ${seite}` : ziel === 'inselBreite' ? ' · Inselbreite' : ' · Insellänge'}`
+    kartenMessen(ziel === 'breite' ? 'kante' : 'hand', { text: titel, schliessen: true, setzen: m => segmentFeldSetzen(candId, way, ziel, titel, m) })
   }
   const [ebeneEin, setEbeneEin] = useState<{ id: EbeneId; n: number; an?: boolean }>({ id: 'av', n: 0 })   // Anforderung an die Karte, eine Ebene ein- (bzw. mit an: false aus-) zuschalten (n zählt)
   // Kartenebene «Bestand» folgt der Grundansicht (seit 13.11.2026): beim Wechsel nach «Bewerten» aus, nach «Planen» an. Nur als
@@ -3566,7 +3583,7 @@ export default function App() {
     const x = segmentHeuteFuer(candId)
     if (!x) { setMsg('Messen: das Segment zuerst in die Strecke übernehmen.', 'info'); return }
     const plan = teil?.ziel === 'plan' && !!x.sec.segmentPlanung?.[candId]?.aufteilung
-    messungStarten(x.sec.id, 'A', true, { ziel: plan ? 'plan' : 'heute', nr: teil?.nr },
+    messungStarten(x.sec.id, 'A', { ziel: plan ? 'plan' : 'heute', nr: teil?.nr },
       { candId, way: x.h.z.aWay, ziel: plan ? 'plan' : 'querschnitt', nr: segmentNummern.get(candId) })
   }
   // AV der Segmente in Schritt 1 (Zustand «AV des Segments noch nicht geladen»): wie beim Öffnen der Planung (planungStarten)
@@ -4309,7 +4326,7 @@ export default function App() {
             })()}
             {/* Breitenmessung: Werkzeugleiste auf der Karte (klickbar, liegt über dem Kartenrand). */}
             {messung && !messung.halt && (
-              <Kartenleiste ziel={mobil ? leisteZiel : null} titel={`📏 ${messung.plan ? 'Element für Element messen' : 'Breite messen'} · ${messung.titel}`}
+              <Kartenleiste ziel={mobil ? leisteZiel : null} titel={`📏 Element für Element messen · ${messung.titel}`}
                             onSchliessen={() => setMessung(null)} quelle={avQuelle(cfgFuer(sections.find(s=>s.id===(messung?.secId??qsa?.secId))).avKanton??'Schweiz')}>
                 <div role="group" aria-label="Messart"
                      style={{ display: 'inline-flex', flexWrap: 'wrap', border: '1px solid var(--border)', borderRadius: 8,
@@ -4440,16 +4457,7 @@ export default function App() {
                       </div>
                     </div>
                   )
-                })() : (
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                  <button type="button" onClick={messungUebernehmen} disabled={!messung.ergebnis}
-                          style={{ border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 14, fontWeight: 600,
-                                   background: messung.ergebnis ? 'var(--accent)' : 'var(--text-faint)', color: '#fff',
-                                   cursor: messung.ergebnis ? 'pointer' : 'default' }}>
-                    {messung.ergebnis ? `${numDE(aufZentimeter(messung.ergebnis.breite), 2)} m übernehmen` : 'Übernehmen'}
-                  </button>
-                </div>
-                )}
+                })() : null}
               </Kartenleiste>
             )}
             {/* Querschnitt am Luftbild aufnehmen: Werkzeugleiste auf der Karte */}
@@ -4722,7 +4730,7 @@ export default function App() {
             onChange={patch => updateMitAv(s.id, patch)}
             onTauschen={() => tauschen(s.id)}
             onLuftbild={welche => luftbildAnnehmen(s.id, welche)}
-            onMessen={datenCfg.avKanton ? ((seite, plan, teil) => messungStarten(s.id, seite, plan, teil)) : undefined}
+            onMessen={datenCfg.avKanton ? ((seite, plan, teil) => (plan ? messungStarten(s.id, seite, teil) : breiteMessen(s.id, seite))) : undefined}
             onFahrbahnbreite={datenCfg.avKanton && s.candIds?.length ? (ziel => void fahrbahnbreiteErmitteln(s.id, ziel)) : undefined}
             fbLaden={fbLaden === s.id}
             onBericht={() => setBerichtSec(s.id)}
